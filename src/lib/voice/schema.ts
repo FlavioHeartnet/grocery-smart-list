@@ -1,0 +1,65 @@
+import { z } from "zod";
+import type {
+  NormalizedUnit,
+  ParsedVoiceItem,
+  UnitType,
+} from "@/types/grocery";
+
+export const unitTypeSchema: z.ZodType<UnitType> = z.enum([
+  "un",
+  "kg",
+  "g",
+  "l",
+  "ml",
+  "pct",
+]);
+
+export const normalizedUnitSchema: z.ZodType<NormalizedUnit> = z.enum([
+  "un",
+  "kg",
+  "l",
+]);
+
+export const existingProductRefSchema = z.object({
+  canonicalKey: z.string().min(1),
+  canonicalName: z.string().min(1),
+});
+
+export type ExistingProductRef = z.infer<typeof existingProductRefSchema>;
+
+export const parsedVoiceItemSchema: z.ZodType<ParsedVoiceItem> = z.object({
+  name: z.string().min(1),
+  canonicalKey: z.string().min(1),
+  canonicalName: z.string().min(1),
+  brand: z.string().min(1).optional(),
+  quantity: z.number().finite().positive(),
+  unit: unitTypeSchema,
+  unitPrice: z.number().finite().nonnegative(),
+  totalPrice: z.number().finite().nonnegative(),
+  normalizedUnitPrice: z.number().finite().nonnegative(),
+  normalizedUnit: normalizedUnitSchema,
+  rawTranscript: z.string().optional(),
+  confidence: z.number().finite().min(0).max(1).optional(),
+});
+
+export const voiceParseResponseSchema = z.object({
+  item: parsedVoiceItemSchema,
+  source: z.enum(["gemini", "local"]),
+});
+
+export type VoiceParseResponse = z.infer<typeof voiceParseResponseSchema>;
+
+export const geminiRawExtractionSchema = z.object({
+  name: z.string().min(1),
+  canonicalName: z.string().min(1).optional(),
+  canonicalKey: z.string().min(1).optional(),
+  brand: z.string().nullable().optional(),
+  quantity: z.number().finite().positive().default(1),
+  unit: unitTypeSchema.default("un"),
+  unitPrice: z.number().finite().nonnegative().default(0),
+  totalPrice: z.number().finite().nonnegative().default(0),
+  rawTranscript: z.string().optional(),
+  confidence: z.number().finite().min(0).max(1).optional(),
+});
+
+export type GeminiRawExtraction = z.infer<typeof geminiRawExtractionSchema>;

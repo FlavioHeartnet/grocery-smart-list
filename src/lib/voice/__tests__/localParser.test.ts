@@ -1,0 +1,111 @@
+import { describe, expect, it } from "vitest";
+import { parsePortugueseUtterance } from "@/lib/voice/localParser";
+
+describe("parsePortugueseUtterance", () => {
+  it('parses "dois leites condensados Moça 6 e 50 cada" and matches existing product canonicalKey', () => {
+    const result = parsePortugueseUtterance(
+      "dois leites condensados Moça 6 e 50 cada",
+      [
+        { canonicalKey: "leite-condensado", canonicalName: "Leite Condensado" },
+        { canonicalKey: "arroz", canonicalName: "Arroz" },
+      ]
+    );
+
+    expect(result.quantity).toBe(2);
+    expect(result.unit).toBe("un");
+    expect(result.unitPrice).toBe(6.5);
+    expect(result.totalPrice).toBe(13);
+    expect(result.normalizedUnit).toBe("un");
+    expect(result.normalizedUnitPrice).toBe(6.5);
+    expect(result.canonicalKey).toBe("leite-condensado");
+    expect(result.canonicalName).toBe("Leite Condensado");
+    expect(result.rawTranscript).toBe("dois leites condensados Moça 6 e 50 cada");
+  });
+
+  it('parses "arroz 5 quilos 28 reais" with weight unit and normalized price per kg', () => {
+    const result = parsePortugueseUtterance("arroz 5 quilos 28 reais");
+
+    expect(result.quantity).toBe(5);
+    expect(result.unit).toBe("kg");
+    expect(result.totalPrice).toBe(28);
+    expect(result.unitPrice).toBe(5.6);
+    expect(result.normalizedUnit).toBe("kg");
+    expect(result.normalizedUnitPrice).toBe(5.6);
+    expect(result.canonicalKey).toBe("arroz");
+  });
+
+  it('parses "meio quilo de queijo mussarela 22 reais" with fractional weight', () => {
+    const result = parsePortugueseUtterance(
+      "meio quilo de queijo mussarela 22 reais"
+    );
+
+    expect(result.quantity).toBe(0.5);
+    expect(result.unit).toBe("kg");
+    expect(result.totalPrice).toBe(22);
+    expect(result.normalizedUnit).toBe("kg");
+    expect(result.normalizedUnitPrice).toBe(44);
+    expect(result.canonicalKey).toBe("queijo-mussarela");
+  });
+
+  it('parses "3 pacotes de macarrão por 18 reais" with total price via "por"', () => {
+    const result = parsePortugueseUtterance(
+      "3 pacotes de macarrão por 18 reais"
+    );
+
+    expect(result.quantity).toBe(3);
+    expect(result.unit).toBe("pct");
+    expect(result.unitPrice).toBe(6);
+    expect(result.totalPrice).toBe(18);
+    expect(result.normalizedUnit).toBe("un");
+    expect(result.normalizedUnitPrice).toBe(6);
+    expect(result.canonicalKey).toBe("macarrao");
+  });
+
+  it('parses "café 15,90" with decimal comma currency', () => {
+    const result = parsePortugueseUtterance("café 15,90");
+
+    expect(result.quantity).toBe(1);
+    expect(result.unit).toBe("un");
+    expect(result.unitPrice).toBe(15.9);
+    expect(result.totalPrice).toBe(15.9);
+    expect(result.normalizedUnit).toBe("un");
+    expect(result.normalizedUnitPrice).toBe(15.9);
+    expect(result.canonicalKey).toBe("cafe");
+  });
+
+  it('parses "detergente Ypê" when no price is spoken', () => {
+    const result = parsePortugueseUtterance("detergente Ypê");
+
+    expect(result.quantity).toBe(1);
+    expect(result.unit).toBe("un");
+    expect(result.unitPrice).toBe(0);
+    expect(result.totalPrice).toBe(0);
+    expect(result.normalizedUnitPrice).toBe(0);
+    expect(result.name).toContain("Detergente Ypê");
+    expect(result.canonicalKey).toBe("detergente-ype");
+  });
+
+  it('parses grams and normalizes to R$/kg ("500g de carne moída 19,50")', () => {
+    const result = parsePortugueseUtterance("500g de carne moída 19,50");
+
+    expect(result.quantity).toBe(500);
+    expect(result.unit).toBe("g");
+    expect(result.totalPrice).toBe(19.5);
+    expect(result.normalizedUnit).toBe("kg");
+    expect(result.normalizedUnitPrice).toBe(39);
+    expect(result.canonicalKey).toBe("carne-moida");
+  });
+
+  it('parses liters with "cada" ("2 litros de leite integral 5,50 cada")', () => {
+    const result = parsePortugueseUtterance(
+      "2 litros de leite integral 5,50 cada"
+    );
+
+    expect(result.quantity).toBe(2);
+    expect(result.unit).toBe("l");
+    expect(result.unitPrice).toBe(5.5);
+    expect(result.totalPrice).toBe(11);
+    expect(result.normalizedUnit).toBe("l");
+    expect(result.normalizedUnitPrice).toBe(5.5);
+  });
+});
