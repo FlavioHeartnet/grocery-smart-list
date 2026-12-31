@@ -207,4 +207,43 @@ describe("POST /api/voice/parse", () => {
     expect(parsed.item.totalPrice).toBe(13);
     expect(parsed.item.normalizedUnitPrice).toBe(6.5);
   });
+
+  it('strips codec parameters from audio MIME type ("audio/webm;codecs=opus" -> "audio/webm")', async () => {
+    process.env.GEMINI_API_KEY = "test-server-key";
+
+    const spy = vi
+      .spyOn(geminiParser, "extractItemWithGemini")
+      .mockResolvedValue({
+        name: "Café",
+        canonicalName: "Café",
+        quantity: 1,
+        unit: "un",
+        unitPrice: 15.9,
+        totalPrice: 15.9,
+        rawTranscript: "café 15,90",
+        confidence: 0.95,
+      });
+
+    const formData = new FormData();
+    formData.append(
+      "audio",
+      new Blob(["opus-audio"], { type: "audio/webm;codecs=opus" }),
+      "clip.webm"
+    );
+
+    const req = new Request("http://localhost:3000/api/voice/parse", {
+      method: "POST",
+      body: formData,
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    expect(spy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        audio: expect.objectContaining({
+          mimeType: "audio/webm",
+        }),
+      })
+    );
+  });
 });

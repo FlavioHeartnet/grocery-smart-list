@@ -120,9 +120,12 @@ export async function POST(req: Request): Promise<Response> {
 
       if (audioEntry instanceof Blob && audioEntry.size > 0) {
         const buffer = Buffer.from(await audioEntry.arrayBuffer());
+        const normalizedMimeType =
+          (audioEntry.type || "audio/webm").split(";")[0]?.trim() ||
+          "audio/webm";
         audioData = {
           dataBase64: buffer.toString("base64"),
-          mimeType: audioEntry.type || "audio/webm",
+          mimeType: normalizedMimeType,
         };
       }
     } else {

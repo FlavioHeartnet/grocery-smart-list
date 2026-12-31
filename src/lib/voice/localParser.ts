@@ -136,7 +136,8 @@ function classifyPriceMode(
     normSuffix.includes("quilo") ||
     normSuffix.includes("kilo") ||
     normSuffix.includes("litro") ||
-    normSuffix.includes("pacote")
+    normSuffix.includes("pacote") ||
+    /\b(kg|l)\b/.test(normSuffix)
   ) {
     return "unit";
   }

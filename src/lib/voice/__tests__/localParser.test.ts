@@ -108,4 +108,16 @@ describe("parsePortugueseUtterance", () => {
     expect(result.normalizedUnit).toBe("l");
     expect(result.normalizedUnitPrice).toBe(5.5);
   });
+
+  it('parses abbreviated per-unit suffix ("carne 2 kg 40 reais o kg")', () => {
+    const result = parsePortugueseUtterance("carne 2 kg 40 reais o kg");
+
+    expect(result.quantity).toBe(2);
+    expect(result.unit).toBe("kg");
+    expect(result.unitPrice).toBe(40);
+    expect(result.totalPrice).toBe(80);
+    expect(result.normalizedUnit).toBe("kg");
+    expect(result.normalizedUnitPrice).toBe(40);
+    expect(result.canonicalKey).toBe("carne");
+  });
 });
