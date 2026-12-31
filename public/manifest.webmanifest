@@ -1,0 +1,20 @@
+{
+  "name": "Grocery Smart List",
+  "short_name": "Lista Smart",
+  "description": "Lista de compras inteligente com entrada por voz, persistência offline e histórico de preços.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f8fafc",
+  "theme_color": "#059669",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
