@@ -15,7 +15,7 @@ export interface GeminiExtractInput {
   existingProducts?: ExistingProductRef[];
 }
 
-const GEMINI_MODEL = "gemini-2.5-flash";
+const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 function buildSystemPrompt(existingProducts?: ExistingProductRef[]): string {
   const catalogSection =
@@ -76,8 +76,10 @@ export async function extractItemWithGemini(
     });
   }
 
+  const model = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+
   const response = await ai.models.generateContent({
-    model: GEMINI_MODEL,
+    model,
     contents: [{ role: "user", parts }],
     config: {
       systemInstruction: buildSystemPrompt(input.existingProducts),
