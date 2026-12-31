@@ -1,0 +1,334 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildPriceEvolutionSeries,
+  computeMostRelevantProducts,
+  computeSpendingByDay,
+  computeSummaryKpis,
+  computeTopExpensiveProducts,
+} from "@/lib/analytics/dashboardMetrics";
+import type {
+  PriceHistoryEntry,
+  ProductSummary,
+  ShoppingTrip,
+} from "@/types/grocery";
+
+function makeTrip(overrides: Partial<ShoppingTrip> = {}): ShoppingTrip {
+  return {
+    id: "trip_1",
+    supermarketName: "Carrefour",
+    status: "completed",
+    startedAt: "2026-10-10T10:00:00.000Z",
+    completedAt: "2026-10-10T11:00:00.000Z",
+    totalAmount: 100,
+    itemCount: 4,
+    createdBy: "user_1",
+    updatedAt: "2026-10-10T11:00:00.000Z",
+    ...overrides,
+  };
+}
+
+function makeProduct(overrides: Partial<ProductSummary> = {}): ProductSummary {
+  return {
+    canonicalKey: "leite-condensado",
+    canonicalName: "Leite condensado",
+    normalizedUnit: "un",
+    lastUnitPrice: 6.5,
+    minUnitPrice: 6.19,
+    maxUnitPrice: 7.45,
+    totalQuantityBought: 10,
+    totalSpent: 67.5,
+    purchaseCount: 4,
+    lastPurchasedAt: "2026-12-20T12:00:00.000Z",
+    lastSupermarket: "Carrefour",
+    ...overrides,
+  };
+}
+
+function makeHistoryEntry(
+  overrides: Partial<PriceHistoryEntry> = {}
+): PriceHistoryEntry {
+  return {
+    id: "trip_1__item_1",
+    tripId: "trip_1",
+    date: "2026-10-10T11:00:00.000Z",
+    supermarketName: "Carrefour",
+    brand: "Moça",
+    unitPrice: 6.19,
+    normalizedUnitPrice: 6.19,
+    normalizedUnit: "un",
+    quantity: 2,
+    totalPrice: 12.38,
+    itemName: "Leite condensado Moça 395g",
+    ...overrides,
+  };
+}
+
+describe("dashboardMetrics", () => {
+  describe("computeSummaryKpis", () => {
+    it("computes totalSpent, completedTripCount, averageTicket, and currentMonthSpent from completed trips only", () => {
+      const trips: ShoppingTrip[] = [
+        makeTrip({
+          id: "t1",
+          status: "completed",
+          completedAt: "2026-11-15T12:00:00.000Z",
+          totalAmount: 120.5,
+        }),
+        makeTrip({
+          id: "t2",
+          status: "completed",
+          completedAt: "2026-12-05T14:00:00.000Z",
+          totalAmount: 200.0,
+        }),
+        makeTrip({
+          id: "t3",
+          status: "completed",
+          completedAt: "2026-12-20T18:00:00.000Z",
+          totalAmount: 159.5,
+        }),
+        makeTrip({
+          id: "t_active",
+          status: "active",
+          completedAt: undefined,
+          startedAt: "2026-12-30T10:00:00.000Z",
+          totalAmount: 999.99,
+        }),
+      ];
+
+      const kpis = computeSummaryKpis(trips, new Date("2026-12-31T12:00:00.000Z"));
+
+      expect(kpis).toEqual({
+        totalSpent: 480,
+        completedTripCount: 3,
+        averageTicket: 160,
+        currentMonthSpent: 359.5,
+      });
+    });
+
+    it("returns zeros when there are no completed trips", () => {
+      const kpis = computeSummaryKpis([
+        makeTrip({ id: "t_active", status: "active", totalAmount: 85 }),
+      ]);
+
+      expect(kpis).toEqual({
+        totalSpent: 0,
+        completedTripCount: 0,
+        averageTicket: 0,
+        currentMonthSpent: 0,
+      });
+    });
+  });
+
+  describe("computeSpendingByDay", () => {
+    it("aggregates completed trips by calendar day chronologically and ignores active trips", () => {
+      const trips: ShoppingTrip[] = [
+        makeTrip({
+          id: "t3",
+          supermarketName: "Assaí",
+          completedAt: "2026-12-10T15:00:00.000Z",
+          totalAmount: 180.25,
+          itemCount: 7,
+        }),
+        makeTrip({
+          id: "t1",
+          supermarketName: "Carrefour",
+          completedAt: "2026-10-12T09:00:00.000Z",
+          totalAmount: 95.5,
+          itemCount: 3,
+        }),
+        makeTrip({
+          id: "t2",
+          supermarketName: "Atacadão",
+          completedAt: "2026-10-12T18:30:00.000Z",
+          totalAmount: 54.5,
+          itemCount: 2,
+        }),
+        makeTrip({
+          id: "t2_dup",
+          supermarketName: "Carrefour",
+          completedAt: "2026-10-12T20:00:00.000Z",
+          totalAmount: 10.0,
+          itemCount: 1,
+        }),
+        makeTrip({
+          id: "t_active",
+          status: "active",
+          supermarketName: "Pão de Açúcar",
+          startedAt: "2026-12-10T16:00:00.000Z",
+          completedAt: undefined,
+          totalAmount: 500,
+          itemCount: 10,
+        }),
+      ];
+
+      const series = computeSpendingByDay(trips);
+
+      expect(series).toHaveLength(2);
+      expect(series[0]).toEqual({
+        dateKey: "2026-10-12",
+        label: "12/10/2026",
+        totalAmount: 160,
+        tripCount: 3,
+        itemCount: 6,
+        supermarkets: ["Carrefour", "Atacadão"],
+      });
+      expect(series[1]).toEqual({
+        dateKey: "2026-12-10",
+        label: "10/12/2026",
+        totalAmount: 180.25,
+        tripCount: 1,
+        itemCount: 7,
+        supermarkets: ["Assaí"],
+      });
+    });
+  });
+
+  describe("computeTopExpensiveProducts", () => {
+    it("ranks products by maxUnitPrice desc and tie-breaks by lastUnitPrice desc", () => {
+      const products: ProductSummary[] = [
+        makeProduct({
+          canonicalKey: "leite",
+          canonicalName: "Leite integral",
+          maxUnitPrice: 5.5,
+          lastUnitPrice: 5.2,
+        }),
+        makeProduct({
+          canonicalKey: "queijo",
+          canonicalName: "Queijo mussarela",
+          maxUnitPrice: 48.0,
+          lastUnitPrice: 44.0,
+        }),
+        makeProduct({
+          canonicalKey: "azeite",
+          canonicalName: "Azeite extra virgem",
+          maxUnitPrice: 48.0,
+          lastUnitPrice: 47.9,
+        }),
+        makeProduct({
+          canonicalKey: "arroz",
+          canonicalName: "Arroz 5kg",
+          maxUnitPrice: 29.9,
+          lastUnitPrice: 27.4,
+        }),
+      ];
+
+      const ranked = computeTopExpensiveProducts(products, 3);
+
+      expect(ranked.map((p) => p.canonicalKey)).toEqual([
+        "azeite",
+        "queijo",
+        "arroz",
+      ]);
+    });
+  });
+
+  describe("computeMostRelevantProducts", () => {
+    it("ranks products by purchaseCount desc and then totalSpent desc", () => {
+      const products: ProductSummary[] = [
+        makeProduct({
+          canonicalKey: "azeite",
+          canonicalName: "Azeite",
+          purchaseCount: 2,
+          totalSpent: 90,
+        }),
+        makeProduct({
+          canonicalKey: "leite-condensado",
+          canonicalName: "Leite condensado",
+          purchaseCount: 4,
+          totalSpent: 65,
+        }),
+        makeProduct({
+          canonicalKey: "arroz",
+          canonicalName: "Arroz 5kg",
+          purchaseCount: 4,
+          totalSpent: 112.7,
+        }),
+        makeProduct({
+          canonicalKey: "feijao",
+          canonicalName: "Feijão",
+          purchaseCount: 3,
+          totalSpent: 48,
+        }),
+      ];
+
+      const ranked = computeMostRelevantProducts(products, 3);
+
+      expect(ranked.map((p) => p.canonicalKey)).toEqual([
+        "arroz",
+        "leite-condensado",
+        "feijao",
+      ]);
+    });
+  });
+
+  describe("buildPriceEvolutionSeries", () => {
+    const entries: PriceHistoryEntry[] = [
+      makeHistoryEntry({
+        id: "e3",
+        date: "2026-12-10T10:00:00.000Z",
+        brand: "Itambé",
+        supermarketName: "Assaí",
+        unitPrice: 7.45,
+        normalizedUnitPrice: 7.45,
+        itemName: "Leite condensado Itambé",
+      }),
+      makeHistoryEntry({
+        id: "e1",
+        date: "2026-10-10T10:00:00.000Z",
+        brand: "Moça",
+        supermarketName: "Carrefour",
+        unitPrice: 6.0,
+        normalizedUnitPrice: 6.0,
+        itemName: "Leite condensado Moça",
+      }),
+      makeHistoryEntry({
+        id: "e2",
+        date: "2026-11-10T10:00:00.000Z",
+        brand: "Moça",
+        supermarketName: "Atacadão",
+        unitPrice: 6.9,
+        normalizedUnitPrice: 6.9,
+        itemName: "Leite condensado Moça",
+      }),
+    ];
+
+    it("returns chronologically sorted points, availableBrands, min/max/latest, and percentage delta", () => {
+      const result = buildPriceEvolutionSeries(entries);
+
+      expect(result.points.map((p) => p.normalizedUnitPrice)).toEqual([
+        6.0, 6.9, 7.45,
+      ]);
+      expect(result.points[0]).toMatchObject({
+        date: "2026-10-10T10:00:00.000Z",
+        label: "10/10/2026",
+        brand: "Moça",
+        supermarketName: "Carrefour",
+      });
+      expect(result.availableBrands).toEqual(["Itambé", "Moça"]);
+      expect(result.minPrice).toBe(6.0);
+      expect(result.maxPrice).toBe(7.45);
+      expect(result.latestPrice).toBe(7.45);
+      // ((7.45 - 6.0) / 6.0) * 100 = 24.1666... -> 24.2
+      expect(result.percentChange).toBeCloseTo(24.2, 1);
+      expect(result.normalizedUnit).toBe("un");
+    });
+
+    it("supports optional case-insensitive brand filter while keeping all availableBrands", () => {
+      const result = buildPriceEvolutionSeries(entries, "  moça ");
+
+      expect(result.points).toHaveLength(2);
+      expect(result.points.map((p) => p.brand)).toEqual(["Moça", "Moça"]);
+      expect(result.availableBrands).toEqual(["Itambé", "Moça"]);
+      expect(result.minPrice).toBe(6.0);
+      expect(result.maxPrice).toBe(6.9);
+      expect(result.latestPrice).toBe(6.9);
+      expect(result.percentChange).toBeCloseTo(15.0, 1);
+    });
+
+    it("returns null percentChange when fewer than 2 points exist", () => {
+      const result = buildPriceEvolutionSeries(entries, "Itambé");
+
+      expect(result.points).toHaveLength(1);
+      expect(result.percentChange).toBeNull();
+    });
+  });
+});
