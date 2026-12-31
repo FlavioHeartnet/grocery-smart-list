@@ -212,4 +212,54 @@ describe("Active Shopping List Flow", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/Em breve · Fase 2/i)).toBeInTheDocument();
   });
+
+  it("supports swipe-left to delete an item with Undo restoration", async () => {
+    const { repo, household, trip } = await setupTripHarness("test-swipe-delete");
+    await repo.addItem(household.id, trip.id, {
+      name: "Café Melitta",
+      canonicalKey: "cafe",
+      canonicalName: "Café",
+      brand: "Melitta",
+      quantity: 1,
+      unit: "un",
+      unitPrice: 18.5,
+      totalPrice: 18.5,
+      inputMethod: "manual",
+      createdBy: "local-user",
+    });
+
+    render(
+      <AppProvider repositoryOverride={repo}>
+        <TripDetailPage />
+      </AppProvider>
+    );
+
+    const itemText = await screen.findByText(/Café Melitta/i);
+    const swipeContainer = itemText.closest('[role="button"]')!;
+
+    // Simulate swipe left gesture
+    fireEvent.touchStart(swipeContainer, {
+      touches: [{ clientX: 260, clientY: 120 }],
+    });
+    fireEvent.touchMove(swipeContainer, {
+      touches: [{ clientX: 160, clientY: 122 }],
+    });
+    fireEvent.touchEnd(swipeContainer);
+
+    // Click the revealed delete action
+    const deleteBtn = screen.getByRole("button", {
+      name: /Excluir Café Melitta/i,
+    });
+    fireEvent.click(deleteBtn);
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Café Melitta/i)).not.toBeInTheDocument();
+    });
+
+    // Undo snackbar restores the deleted item
+    const undoBtn = await screen.findByRole("button", { name: /Desfazer/i });
+    fireEvent.click(undoBtn);
+
+    expect(await screen.findByText(/Café Melitta/i)).toBeInTheDocument();
+  });
 });

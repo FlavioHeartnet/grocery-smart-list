@@ -27,6 +27,7 @@ import {
   ManualAddSheet,
   type ManualItemFormValues,
 } from "@/components/trip/ManualAddSheet";
+import { SwipeableItemRow } from "@/components/trip/SwipeableItemRow";
 import { useApp } from "@/context/AppContext";
 import { useVoiceCapture } from "@/hooks/useVoiceCapture";
 import { formatBRL, formatDateBR } from "@/lib/normalization";
@@ -79,12 +80,21 @@ export default function TripDetailPage() {
   const [manualOpen, setManualOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<ShoppingItem | null>(null);
   const [lastAddedItemId, setLastAddedItemId] = useState<string | null>(null);
+  const [openSwipeItemId, setOpenSwipeItemId] = useState<string | null>(null);
 
-  const [undoBanner, setUndoBanner] = useState<{
-    itemId: string;
-    name: string;
-    totalPrice: number;
-  } | null>(null);
+  const [undoBanner, setUndoBanner] = useState<
+    | {
+        kind: "added";
+        itemId: string;
+        name: string;
+        totalPrice: number;
+      }
+    | {
+        kind: "deleted";
+        item: ShoppingItem;
+      }
+    | null
+  >(null);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [editingMarket, setEditingMarket] = useState(false);
@@ -124,20 +134,39 @@ export default function TripDetailPage() {
     };
   }, []);
 
-  const showUndoForItem = useCallback((created: ShoppingItem) => {
+  const scheduleUndoClear = useCallback(() => {
     if (undoTimerRef.current) {
       clearTimeout(undoTimerRef.current);
     }
-    setUndoBanner({
-      itemId: created.id,
-      name: created.name,
-      totalPrice: created.totalPrice,
-    });
     undoTimerRef.current = setTimeout(() => {
       setUndoBanner(null);
       undoTimerRef.current = null;
     }, 6500);
   }, []);
+
+  const showUndoForItem = useCallback(
+    (created: ShoppingItem) => {
+      setUndoBanner({
+        kind: "added",
+        itemId: created.id,
+        name: created.name,
+        totalPrice: created.totalPrice,
+      });
+      scheduleUndoClear();
+    },
+    [scheduleUndoClear]
+  );
+
+  const showUndoForDeletedItem = useCallback(
+    (deleted: ShoppingItem) => {
+      setUndoBanner({
+        kind: "deleted",
+        item: deleted,
+      });
+      scheduleUndoClear();
+    },
+    [scheduleUndoClear]
+  );
 
   const existingProductsForVoice = useMemo(
     () =>
@@ -233,26 +262,64 @@ export default function TripDetailPage() {
     if (!household || !tripId) return;
     setActionError(null);
     await repository.deleteItem(household.id, tripId, itemId);
-    if (undoBanner?.itemId === itemId) {
+    if (undoBanner?.kind === "added" && undoBanner.itemId === itemId) {
       setUndoBanner(null);
+    }
+    if (openSwipeItemId === itemId) {
+      setOpenSwipeItemId(null);
     }
   };
 
-  const handleUndoVoiceAdd = async () => {
+  const handleSwipeDeleteItem = async (item: ShoppingItem) => {
+    if (!household || !tripId) return;
+    setActionError(null);
+    setOpenSwipeItemId(null);
+    try {
+      await repository.deleteItem(household.id, tripId, item.id);
+      showUndoForDeletedItem(item);
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível remover o item."
+      );
+    }
+  };
+
+  const handleUndoBannerAction = async () => {
     if (!undoBanner || !household || !tripId) return;
-    const targetId = undoBanner.itemId;
+    const banner = undoBanner;
     setUndoBanner(null);
     if (undoTimerRef.current) {
       clearTimeout(undoTimerRef.current);
       undoTimerRef.current = null;
     }
     try {
-      await repository.deleteItem(household.id, tripId, targetId);
+      if (banner.kind === "added") {
+        await repository.deleteItem(household.id, tripId, banner.itemId);
+      } else {
+        const restored = await repository.addItem(household.id, tripId, {
+          name: banner.item.name,
+          canonicalKey: banner.item.canonicalKey,
+          canonicalName: banner.item.canonicalName,
+          ...(banner.item.brand ? { brand: banner.item.brand } : {}),
+          quantity: banner.item.quantity,
+          unit: banner.item.unit,
+          unitPrice: banner.item.unitPrice,
+          totalPrice: banner.item.totalPrice,
+          inputMethod: banner.item.inputMethod,
+          ...(banner.item.rawTranscript
+            ? { rawTranscript: banner.item.rawTranscript }
+            : {}),
+          createdBy: banner.item.createdBy,
+        });
+        setLastAddedItemId(restored.id);
+      }
     } catch (err) {
       setActionError(
         err instanceof Error
           ? err.message
-          : "Não foi possível desfazer a adição."
+          : "Não foi possível desfazer a ação."
       );
     }
   };
@@ -578,63 +645,71 @@ export default function TripDetailPage() {
 
                 return (
                   <li key={item.id}>
-                    <button
-                      type="button"
-                      onClick={() => setEditingItem(item)}
-                      className={`flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition active:bg-slate-100 ${
-                        isNewest
-                          ? "bg-emerald-50/70 hover:bg-emerald-50"
-                          : "bg-white hover:bg-slate-50"
-                      }`}
+                    <SwipeableItemRow
+                      isOpen={openSwipeItemId === item.id}
+                      onOpenChange={(open) =>
+                        setOpenSwipeItemId(open ? item.id : null)
+                      }
+                      onDelete={() => void handleSwipeDeleteItem(item)}
+                      onTap={() => setEditingItem(item)}
+                      itemName={item.name}
                     >
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate text-sm font-bold text-slate-900">
-                            {item.name}
-                          </span>
-                          {item.inputMethod === "voice" ? (
-                            <Mic
-                              className="h-3.5 w-3.5 shrink-0 text-emerald-600"
-                              aria-label="Adicionado por voz"
-                            />
+                      <div
+                        className={`flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition active:bg-slate-100 ${
+                          isNewest
+                            ? "bg-emerald-50/70 hover:bg-emerald-50"
+                            : "bg-white hover:bg-slate-50"
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-sm font-bold text-slate-900">
+                              {item.name}
+                            </span>
+                            {item.inputMethod === "voice" ? (
+                              <Mic
+                                className="h-3.5 w-3.5 shrink-0 text-emerald-600"
+                                aria-label="Adicionado por voz"
+                              />
+                            ) : (
+                              <Pencil
+                                className="h-3 w-3 shrink-0 text-slate-400"
+                                aria-label="Adicionado manualmente"
+                              />
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700">
+                              {formatQuantity(item.quantity)}{" "}
+                              {item.unit === "l" ? "L" : item.unit}
+                            </span>
+                            {item.brand && (
+                              <span className="truncate rounded-md bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600">
+                                {item.brand}
+                              </span>
+                            )}
+                            {unitPriceLabel && (
+                              <span className="tabular-nums text-slate-500">
+                                {unitPriceLabel}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="shrink-0 text-right">
+                          {missingPrice ? (
+                            <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800">
+                              Definir preço
+                            </span>
                           ) : (
-                            <Pencil
-                              className="h-3 w-3 shrink-0 text-slate-400"
-                              aria-label="Adicionado manualmente"
-                            />
-                          )}
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                          <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700">
-                            {formatQuantity(item.quantity)}{" "}
-                            {item.unit === "l" ? "L" : item.unit}
-                          </span>
-                          {item.brand && (
-                            <span className="truncate rounded-md bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600">
-                              {item.brand}
-                            </span>
-                          )}
-                          {unitPriceLabel && (
-                            <span className="tabular-nums text-slate-500">
-                              {unitPriceLabel}
+                            <span className="text-base font-extrabold tabular-nums text-slate-900">
+                              {formatBRL(item.totalPrice)}
                             </span>
                           )}
                         </div>
                       </div>
-
-                      <div className="shrink-0 text-right">
-                        {missingPrice ? (
-                          <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800">
-                            Definir preço
-                          </span>
-                        ) : (
-                          <span className="text-base font-extrabold tabular-nums text-slate-900">
-                            {formatBRL(item.totalPrice)}
-                          </span>
-                        )}
-                      </div>
-                    </button>
+                    </SwipeableItemRow>
                   </li>
                 );
               })}
@@ -643,28 +718,39 @@ export default function TripDetailPage() {
         </section>
       </main>
 
-      {/* Transient Undo Snackbar for Voice Direct-Add */}
+      {/* Transient Undo Snackbar for Voice Direct-Add & Swipe Delete */}
       {undoBanner && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed inset-x-0 bottom-24 z-40 mx-auto max-w-lg px-4"
+          className={`fixed inset-x-0 z-40 mx-auto max-w-lg px-4 ${
+            showQuickVoiceText || voice.status === "listening"
+              ? "bottom-36"
+              : "bottom-24"
+          }`}
         >
           <div className="flex items-center justify-between gap-3 rounded-2xl bg-slate-900 px-4 py-3 text-white shadow-lg">
-            <p className="min-w-0 truncate text-sm font-medium">
-              Adicionado:{" "}
-              <span className="font-bold">{undoBanner.name}</span>{" "}
-              <span className="text-emerald-300">
-                (
-                {undoBanner.totalPrice > 0
-                  ? formatBRL(undoBanner.totalPrice)
-                  : "sem preço"}
-                )
-              </span>
-            </p>
+            {undoBanner.kind === "added" ? (
+              <p className="min-w-0 truncate text-sm font-medium">
+                Adicionado:{" "}
+                <span className="font-bold">{undoBanner.name}</span>{" "}
+                <span className="text-emerald-300">
+                  (
+                  {undoBanner.totalPrice > 0
+                    ? formatBRL(undoBanner.totalPrice)
+                    : "sem preço"}
+                  )
+                </span>
+              </p>
+            ) : (
+              <p className="min-w-0 truncate text-sm font-medium">
+                Removido:{" "}
+                <span className="font-bold">{undoBanner.item.name}</span>
+              </p>
+            )}
             <button
               type="button"
-              onClick={() => void handleUndoVoiceAdd()}
+              onClick={() => void handleUndoBannerAction()}
               className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-xl bg-amber-400 px-3 text-xs font-extrabold text-slate-950 transition hover:bg-amber-300 active:scale-95"
             >
               <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -677,6 +763,36 @@ export default function TripDetailPage() {
       {/* Thumb-Reachable Bottom Dock */}
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/90 pb-[env(safe-area-inset-bottom)]">
         <div className="mx-auto max-w-lg px-4 py-3 space-y-2.5">
+          {voice.status === "listening" && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-900"
+            >
+              <span className="flex items-center gap-2 truncate">
+                <span
+                  className={`h-2 w-2 shrink-0 rounded-full ${
+                    voice.isSpeechDetected
+                      ? "bg-emerald-500 animate-ping"
+                      : "bg-rose-500 animate-pulse"
+                  }`}
+                />
+                {voice.isSpeechDetected
+                  ? "Ouvindo sua fala..."
+                  : "Microfone aberto · dê uma pausa para enviar cada item"}
+              </span>
+              {voice.pendingCount > 0 && (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-emerald-700 shadow-2xs">
+                  <Loader2
+                    className="h-3 w-3 animate-spin"
+                    aria-hidden="true"
+                  />
+                  +{voice.pendingCount}
+                </span>
+              )}
+            </div>
+          )}
+
           {showQuickVoiceText && (
             <form
               onSubmit={handleQuickVoiceSubmit}
@@ -728,7 +844,7 @@ export default function TripDetailPage() {
                 <>
                   <span className="h-2.5 w-2.5 animate-ping rounded-full bg-white" />
                   <Square className="h-4 w-4 fill-current" aria-hidden="true" />
-                  <span>Ouvindo... Parar</span>
+                  <span>Parar microfone</span>
                 </>
               ) : voice.status === "processing" ? (
                 <>
