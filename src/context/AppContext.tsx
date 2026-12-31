@@ -1,0 +1,403 @@
+"use client";
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import {
+  GoogleAuthProvider,
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut as firebaseSignOut,
+  updateProfile,
+  type User as FirebaseUser,
+} from "firebase/auth";
+import { getFirebaseAuth, isFirebaseConfigured } from "@/lib/firebase/client";
+import { firestoreRepository } from "@/lib/repository/firestoreRepository";
+import { localRepository } from "@/lib/repository/localRepository";
+import type { GroceryRepository } from "@/lib/repository/types";
+import type { Household, ProductSummary, ShoppingTrip } from "@/types/grocery";
+
+export interface AppUser {
+  uid: string;
+  displayName: string;
+  email: string;
+  photoURL?: string;
+}
+
+export const DEFAULT_LOCAL_USER: AppUser = {
+  uid: "local-user",
+  displayName: "Você",
+  email: "local@grocery-smart-list.app",
+};
+
+export interface AppContextValue {
+  user: AppUser | null;
+  household: Household | null;
+  trips: ShoppingTrip[];
+  products: ProductSummary[];
+  repository: GroceryRepository;
+  isOnline: boolean;
+  isDemoMode: boolean;
+  isLoading: boolean;
+  authError: string | null;
+  signInWithGoogle: () => Promise<void>;
+  signInWithEmail: (email: string, password: string) => Promise<void>;
+  signUpWithEmail: (
+    email: string,
+    password: string,
+    displayName?: string
+  ) => Promise<void>;
+  signOut: () => Promise<void>;
+  enterDemoMode: () => Promise<void>;
+  switchHousehold: (nextHousehold: Household) => void;
+  clearAuthError: () => void;
+}
+
+const AppContext = createContext<AppContextValue | undefined>(undefined);
+
+function mapFirebaseUser(fbUser: FirebaseUser): AppUser {
+  const email = fbUser.email ?? "";
+  const fallbackName = email ? email.split("@")[0] : "Usuário";
+  return {
+    uid: fbUser.uid,
+    displayName: fbUser.displayName?.trim() || fallbackName,
+    email,
+    ...(fbUser.photoURL ? { photoURL: fbUser.photoURL } : {}),
+  };
+}
+
+function formatAuthError(error: unknown): string {
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? String((error as { code?: unknown }).code)
+      : "";
+
+  switch (code) {
+    case "auth/invalid-credential":
+    case "auth/wrong-password":
+    case "auth/user-not-found":
+      return "E-mail ou senha incorretos.";
+    case "auth/email-already-in-use":
+      return "Este e-mail já está em uso. Tente entrar.";
+    case "auth/weak-password":
+      return "A senha precisa ter pelo menos 6 caracteres.";
+    case "auth/invalid-email":
+      return "Informe um e-mail válido.";
+    case "auth/popup-closed-by-user":
+      return "Login com Google cancelado.";
+    case "auth/network-request-failed":
+      return "Sem conexão com a internet para autenticar.";
+    default:
+      if (error instanceof Error && error.message) {
+        return error.message;
+      }
+      return "Não foi possível autenticar. Tente novamente.";
+  }
+}
+
+export interface AppProviderProps {
+  children: React.ReactNode;
+  repositoryOverride?: GroceryRepository;
+}
+
+export function AppProvider({
+  children,
+  repositoryOverride,
+}: AppProviderProps) {
+  const firebaseReady = isFirebaseConfigured();
+
+  const [user, setUser] = useState<AppUser | null>(() =>
+    firebaseReady ? null : DEFAULT_LOCAL_USER
+  );
+  const [isDemoMode, setIsDemoMode] = useState<boolean>(() => !firebaseReady);
+  const [isAuthReady, setIsAuthReady] = useState<boolean>(() => !firebaseReady);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const [household, setHousehold] = useState<Household | null>(null);
+  const [activeHouseholdId, setActiveHouseholdId] = useState<string | null>(
+    null
+  );
+  const [isHouseholdLoading, setIsHouseholdLoading] = useState<boolean>(
+    () => !firebaseReady
+  );
+  const [trips, setTrips] = useState<ShoppingTrip[]>([]);
+  const [products, setProducts] = useState<ProductSummary[]>([]);
+
+  const [isOnline, setIsOnline] = useState<boolean>(true);
+
+  const repository = useMemo<GroceryRepository>(() => {
+    if (repositoryOverride) {
+      return repositoryOverride;
+    }
+    return isDemoMode ? localRepository : firestoreRepository;
+  }, [isDemoMode, repositoryOverride]);
+
+  // Monitor browser online/offline state
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    setIsOnline(typeof navigator !== "undefined" ? navigator.onLine : true);
+
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
+
+  // Subscribe to Firebase Auth when configured and not explicitly in demo mode
+  useEffect(() => {
+    if (!firebaseReady || isDemoMode) {
+      setIsAuthReady(true);
+      return;
+    }
+
+    const auth = getFirebaseAuth();
+    if (!auth) {
+      setIsAuthReady(true);
+      return;
+    }
+
+    const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
+      if (fbUser) {
+        setUser(mapFirebaseUser(fbUser));
+      } else {
+        setUser(null);
+        setHousehold(null);
+        setActiveHouseholdId(null);
+        setTrips([]);
+        setProducts([]);
+      }
+      setIsAuthReady(true);
+    });
+
+    return () => unsubscribe();
+  }, [firebaseReady, isDemoMode]);
+
+  // Ensure the active user has a household whenever user or repository changes
+  useEffect(() => {
+    if (!user) {
+      setHousehold(null);
+      setActiveHouseholdId(null);
+      setTrips([]);
+      setProducts([]);
+      setIsHouseholdLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsHouseholdLoading(true);
+
+    repository
+      .ensureUserHousehold(user)
+      .then((ensured) => {
+        if (cancelled) return;
+        setHousehold(ensured);
+        setActiveHouseholdId(ensured.id);
+        setIsHouseholdLoading(false);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error("Failed to ensure user household:", err);
+        setIsHouseholdLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, repository]);
+
+  // Subscribe to household, trips, and products for the active householdId
+  useEffect(() => {
+    if (!activeHouseholdId) {
+      return;
+    }
+
+    const unsubHousehold = repository.subscribeHousehold(
+      activeHouseholdId,
+      (nextHousehold) => {
+        if (nextHousehold) {
+          setHousehold(nextHousehold);
+        }
+      }
+    );
+
+    const unsubTrips = repository.subscribeTrips(
+      activeHouseholdId,
+      (nextTrips) => {
+        setTrips(nextTrips);
+      }
+    );
+
+    const unsubProducts = repository.subscribeProducts(
+      activeHouseholdId,
+      (nextProducts) => {
+        setProducts(nextProducts);
+      }
+    );
+
+    return () => {
+      unsubHousehold();
+      unsubTrips();
+      unsubProducts();
+    };
+  }, [activeHouseholdId, repository]);
+
+  const clearAuthError = useCallback(() => {
+    setAuthError(null);
+  }, []);
+
+  const signInWithGoogle = useCallback(async () => {
+    setAuthError(null);
+    const auth = getFirebaseAuth();
+    if (!auth) {
+      setAuthError("Firebase não está configurado neste ambiente.");
+      return;
+    }
+    try {
+      setIsDemoMode(false);
+      const provider = new GoogleAuthProvider();
+      await signInWithPopup(auth, provider);
+    } catch (error) {
+      setAuthError(formatAuthError(error));
+      throw error;
+    }
+  }, []);
+
+  const signInWithEmail = useCallback(
+    async (email: string, password: string) => {
+      setAuthError(null);
+      const auth = getFirebaseAuth();
+      if (!auth) {
+        setAuthError("Firebase não está configurado neste ambiente.");
+        return;
+      }
+      try {
+        setIsDemoMode(false);
+        await signInWithEmailAndPassword(auth, email.trim(), password);
+      } catch (error) {
+        setAuthError(formatAuthError(error));
+        throw error;
+      }
+    },
+    []
+  );
+
+  const signUpWithEmail = useCallback(
+    async (email: string, password: string, displayName?: string) => {
+      setAuthError(null);
+      const auth = getFirebaseAuth();
+      if (!auth) {
+        setAuthError("Firebase não está configurado neste ambiente.");
+        return;
+      }
+      try {
+        setIsDemoMode(false);
+        const credential = await createUserWithEmailAndPassword(
+          auth,
+          email.trim(),
+          password
+        );
+        const trimmedName = displayName?.trim();
+        if (trimmedName) {
+          await updateProfile(credential.user, { displayName: trimmedName });
+          setUser(mapFirebaseUser(credential.user));
+        }
+      } catch (error) {
+        setAuthError(formatAuthError(error));
+        throw error;
+      }
+    },
+    []
+  );
+
+  const signOut = useCallback(async () => {
+    setAuthError(null);
+    if (!isDemoMode && firebaseReady) {
+      const auth = getFirebaseAuth();
+      if (auth) {
+        await firebaseSignOut(auth);
+      }
+    }
+    setIsDemoMode(false);
+    setUser(null);
+    setHousehold(null);
+    setActiveHouseholdId(null);
+    setTrips([]);
+    setProducts([]);
+  }, [firebaseReady, isDemoMode]);
+
+  const enterDemoMode = useCallback(async () => {
+    setAuthError(null);
+    setIsDemoMode(true);
+    setUser(DEFAULT_LOCAL_USER);
+  }, []);
+
+  const switchHousehold = useCallback((nextHousehold: Household) => {
+    setHousehold(nextHousehold);
+    setActiveHouseholdId(nextHousehold.id);
+  }, []);
+
+  const isLoading = !isAuthReady || (Boolean(user) && isHouseholdLoading && !household);
+
+  const value = useMemo<AppContextValue>(
+    () => ({
+      user,
+      household,
+      trips,
+      products,
+      repository,
+      isOnline,
+      isDemoMode,
+      isLoading,
+      authError,
+      signInWithGoogle,
+      signInWithEmail,
+      signUpWithEmail,
+      signOut,
+      enterDemoMode,
+      switchHousehold,
+      clearAuthError,
+    }),
+    [
+      user,
+      household,
+      trips,
+      products,
+      repository,
+      isOnline,
+      isDemoMode,
+      isLoading,
+      authError,
+      signInWithGoogle,
+      signInWithEmail,
+      signUpWithEmail,
+      signOut,
+      enterDemoMode,
+      switchHousehold,
+      clearAuthError,
+    ]
+  );
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) {
+    throw new Error("useApp deve ser usado dentro de um AppProvider.");
+  }
+  return ctx;
+}

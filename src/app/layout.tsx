@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { ServiceWorkerRegister } from "@/components/pwa/ServiceWorkerRegister";
+import { AppProvider } from "@/context/AppContext";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -22,7 +23,6 @@ export const viewport: Viewport = {
   themeColor: "#059669",
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
   viewportFit: "cover",
 };
 
@@ -35,7 +35,7 @@ export default function RootLayout({
     <html lang="pt-BR">
       <body className="antialiased bg-slate-50 text-slate-900">
         <ServiceWorkerRegister />
-        {children}
+        <AppProvider>{children}</AppProvider>
       </body>
     </html>
   );
