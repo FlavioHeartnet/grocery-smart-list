@@ -60,7 +60,15 @@ function DashboardContent() {
     }
   }, [products, relevantProducts, selectedProductKey]);
 
-  // Load price history whenever household or selected product changes
+  const selectedProduct = useMemo(
+    () => products.find((p) => p.canonicalKey === selectedProductKey),
+    [products, selectedProductKey]
+  );
+  const selectedProductSignature = selectedProduct
+    ? `${selectedProduct.purchaseCount}:${selectedProduct.totalSpent}:${selectedProduct.lastPurchasedAt}`
+    : "";
+
+  // Load price history whenever household, selected product, or product summary metrics change
   useEffect(() => {
     if (!household || !selectedProductKey) {
       setPriceHistory([]);
@@ -89,7 +97,13 @@ function DashboardContent() {
     return () => {
       cancelled = true;
     };
-  }, [household, repository, selectedProductKey, kpis.completedTripCount]);
+  }, [
+    household,
+    repository,
+    selectedProductKey,
+    selectedProductSignature,
+    kpis.completedTripCount,
+  ]);
 
   const handleSeedDemo = async () => {
     if (!household || !user || !repository.seedDemoData || seedingDemo) {

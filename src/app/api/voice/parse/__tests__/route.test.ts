@@ -246,4 +246,111 @@ describe("POST /api/voice/parse", () => {
       })
     );
   });
+
+  it("returns HTTP 413 with PT-BR error when audio exceeds 4 MB", async () => {
+    process.env.GEMINI_API_KEY = "test-server-key";
+
+    const oversized = new Uint8Array(4 * 1024 * 1024 + 1);
+    const formData = new FormData();
+    formData.append(
+      "audio",
+      new Blob([oversized], { type: "audio/webm" }),
+      "huge.webm"
+    );
+
+    const req = new Request("http://localhost:3000/api/voice/parse", {
+      method: "POST",
+      body: formData,
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(413);
+
+    const json = await res.json();
+    expect(typeof json.error).toBe("string");
+    expect(json.error).toContain("4 MB");
+  });
+
+  it("returns HTTP 415 when audio MIME type is not in the allowlist", async () => {
+    process.env.GEMINI_API_KEY = "test-server-key";
+
+    const formData = new FormData();
+    formData.append(
+      "audio",
+      new Blob(["not-audio"], { type: "text/plain" }),
+      "notes.txt"
+    );
+
+    const req = new Request("http://localhost:3000/api/voice/parse", {
+      method: "POST",
+      body: formData,
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(415);
+
+    const json = await res.json();
+    expect(typeof json.error).toBe("string");
+  });
+
+  it("returns HTTP 400 when transcript exceeds 1000 characters", async () => {
+    const req = new Request("http://localhost:3000/api/voice/parse", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ transcript: "a".repeat(1001) }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(400);
+  });
+
+  it("returns HTTP 200 with item: null and noItem: true when Gemini reports background noise", async () => {
+    process.env.GEMINI_API_KEY = "test-server-key";
+
+    vi.spyOn(geminiParser, "extractItemWithGemini").mockResolvedValue({
+      noItem: true,
+    });
+
+    const formData = new FormData();
+    formData.append(
+      "audio",
+      new Blob(["ambient-hum"], { type: "audio/webm" }),
+      "noise.webm"
+    );
+
+    const req = new Request("http://localhost:3000/api/voice/parse", {
+      method: "POST",
+      body: formData,
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+
+    const json = await res.json();
+    expect(json).toEqual({
+      item: null,
+      noItem: true,
+      source: "gemini",
+    });
+  });
+
+  it("returns HTTP 429 when a single IP exceeds 60 requests in 60s", async () => {
+    const ip = "203.0.113.99";
+    let lastStatus = 200;
+
+    for (let i = 0; i < 61; i++) {
+      const req = new Request("http://localhost:3000/api/voice/parse", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-forwarded-for": ip,
+        },
+        body: JSON.stringify({ transcript: "café 15,90" }),
+      });
+      const res = await POST(req);
+      lastStatus = res.status;
+    }
+
+    expect(lastStatus).toBe(429);
+  });
 });

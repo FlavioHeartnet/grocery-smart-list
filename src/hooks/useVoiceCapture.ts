@@ -78,6 +78,8 @@ const PREFERRED_AUDIO_MIMES = [
 const VAD_POLL_MS = 100;
 const MIN_SPEECH_MS = 250;
 const IDLE_ROTATE_MS = 10_000;
+const MAX_FAST_RESTARTS = 5;
+const FAST_RESTART_WINDOW_MS = 500;
 
 export function negotiateAudioMimeType(): string | undefined {
   if (
@@ -156,11 +158,15 @@ export function useVoiceCapture({
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
+  const vadActiveRef = useRef<boolean>(false);
+  const noiseFloorRef = useRef<number | null>(null);
   const vadIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const recognitionRestartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null
   );
+  const recognitionStartedAtRef = useRef<number>(0);
+  const consecutiveFastRestartsRef = useRef<number>(0);
   const preferSpeechFallbackRef = useRef<boolean>(false);
   const pendingCountRef = useRef<number>(0);
   const unmountedRef = useRef<boolean>(false);
@@ -182,6 +188,23 @@ export function useVoiceCapture({
   const onItemParsedRef = useRef(onItemParsed);
   onItemParsedRef.current = onItemParsed;
 
+  useEffect(() => {
+    if (isOnline === true) {
+      preferSpeechFallbackRef.current = false;
+    }
+  }, [isOnline]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleOnline = () => {
+      preferSpeechFallbackRef.current = false;
+    };
+    window.addEventListener("online", handleOnline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+    };
+  }, []);
+
   const syncPendingDelta = useCallback((delta: number) => {
     pendingCountRef.current = Math.max(0, pendingCountRef.current + delta);
     if (unmountedRef.current) return;
@@ -192,6 +215,8 @@ export function useVoiceCapture({
   }, []);
 
   const clearVad = useCallback(() => {
+    vadActiveRef.current = false;
+    noiseFloorRef.current = null;
     if (vadIntervalRef.current) {
       clearInterval(vadIntervalRef.current);
       vadIntervalRef.current = null;
@@ -364,6 +389,7 @@ export function useVoiceCapture({
       let lastProcessedIndex = -1;
 
       recognition.onresult = (event) => {
+        consecutiveFastRestartsRef.current = 0;
         const startIdx = Math.max(0, event.resultIndex ?? 0);
         let sawInterim = false;
         for (let i = startIdx; i < event.results.length; i++) {
@@ -410,6 +436,22 @@ export function useVoiceCapture({
         if (unmountedRef.current) return;
         setIsSpeechDetected(false);
         if (isSessionActiveRef.current) {
+          const elapsed = Date.now() - recognitionStartedAtRef.current;
+          if (elapsed < FAST_RESTART_WINDOW_MS) {
+            consecutiveFastRestartsRef.current += 1;
+          } else {
+            consecutiveFastRestartsRef.current = 0;
+          }
+
+          if (consecutiveFastRestartsRef.current >= MAX_FAST_RESTARTS) {
+            isSessionActiveRef.current = false;
+            setStatus("error");
+            setErrorMessage(
+              "O reconhecimento de voz foi interrompido repetidamente. Tente novamente ou use a frase rápida."
+            );
+            return;
+          }
+
           clearRecognitionRestartTimer();
           recognitionRestartTimerRef.current = setTimeout(() => {
             if (isSessionActiveRef.current && !unmountedRef.current) {
@@ -424,6 +466,7 @@ export function useVoiceCapture({
       recognitionRef.current = recognition;
       setErrorMessage(null);
       setStatus("listening");
+      recognitionStartedAtRef.current = Date.now();
       recognition.start();
       return true;
     } catch {
@@ -441,6 +484,27 @@ export function useVoiceCapture({
         JSON.stringify(existingProductsRef.current)
       );
 
+      const switchActiveSessionToSpeech = (): boolean => {
+        if (!isSessionActiveRef.current || unmountedRef.current) {
+          return false;
+        }
+        clearVad();
+        if (
+          mediaRecorderRef.current &&
+          mediaRecorderRef.current.state === "recording"
+        ) {
+          discardNextStopRef.current = true;
+          try {
+            mediaRecorderRef.current.stop();
+          } catch {
+            // ignore
+          }
+        }
+        stopMediaStream();
+        consecutiveFastRestartsRef.current = 0;
+        return startSpeechRecognition();
+      };
+
       syncPendingDelta(1);
       try {
         const response = await fetch("/api/voice/parse", {
@@ -450,34 +514,20 @@ export function useVoiceCapture({
 
         if (response.ok) {
           const payload = (await response.json()) as {
-            item?: ParsedVoiceItem;
+            item?: ParsedVoiceItem | null;
+            noItem?: boolean;
           };
-          if (payload?.item) {
-            await onItemParsedRef.current(payload.item);
+          if (payload?.noItem || !payload?.item) {
             return;
           }
+          await onItemParsedRef.current(payload.item);
+          return;
         }
 
         if (response.status === 503 || response.status >= 500) {
           preferSpeechFallbackRef.current = true;
-          if (isSessionActiveRef.current && !unmountedRef.current) {
-            // Seamlessly switch active session to continuous SpeechRecognition
-            clearVad();
-            if (
-              mediaRecorderRef.current &&
-              mediaRecorderRef.current.state === "recording"
-            ) {
-              discardNextStopRef.current = true;
-              try {
-                mediaRecorderRef.current.stop();
-              } catch {
-                // ignore
-              }
-            }
-            stopMediaStream();
-            if (startSpeechRecognition()) {
-              return;
-            }
+          if (switchActiveSessionToSpeech()) {
+            return;
           }
         }
 
@@ -490,6 +540,9 @@ export function useVoiceCapture({
         }
       } catch {
         preferSpeechFallbackRef.current = true;
+        if (switchActiveSessionToSpeech()) {
+          return;
+        }
         if (!unmountedRef.current) {
           setErrorMessage(
             "Sem conexão com o servidor de voz. Use o modo navegador ou digite a frase."
@@ -572,19 +625,30 @@ export function useVoiceCapture({
   );
 
   const attachVad = useCallback(
-    (stream: MediaStream) => {
-      const AudioCtx = getAudioContextCtor();
-      if (!AudioCtx) {
-        return;
+    (stream: MediaStream, preCreatedCtx?: AudioContext | null) => {
+      let ctx = preCreatedCtx ?? null;
+      if (!ctx) {
+        const AudioCtx = getAudioContextCtor();
+        if (!AudioCtx) {
+          vadActiveRef.current = false;
+          return;
+        }
+        try {
+          ctx = new AudioCtx();
+        } catch {
+          vadActiveRef.current = false;
+          return;
+        }
       }
 
       try {
-        const ctx = new AudioCtx();
         const source = ctx.createMediaStreamSource(stream);
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 1024;
         source.connect(analyser);
         audioContextRef.current = ctx;
+        vadActiveRef.current = ctx.state === "running";
+        noiseFloorRef.current = null;
 
         const data = new Uint8Array(analyser.fftSize);
 
@@ -592,6 +656,12 @@ export function useVoiceCapture({
           if (!isSessionActiveRef.current) {
             return;
           }
+          const isRunning = ctx.state === "running";
+          vadActiveRef.current = isRunning;
+          if (!isRunning) {
+            return;
+          }
+
           const activeRecorder = mediaRecorderRef.current;
           if (!activeRecorder || activeRecorder.state !== "recording") {
             return;
@@ -604,7 +674,19 @@ export function useVoiceCapture({
             sumSquares += centered * centered;
           }
           const rms = Math.sqrt(sumSquares / data.length);
-          const speakingNow = rms >= speechThreshold;
+
+          const currentNoiseFloor = noiseFloorRef.current ?? rms;
+          const effectiveThreshold = Math.max(
+            speechThreshold,
+            currentNoiseFloor * 2.4 + 0.015
+          );
+          const speakingNow = rms >= effectiveThreshold;
+
+          if (noiseFloorRef.current === null) {
+            noiseFloorRef.current = rms;
+          } else if (!speakingNow) {
+            noiseFloorRef.current = noiseFloorRef.current * 0.9 + rms * 0.1;
+          }
 
           segmentElapsedMsRef.current += VAD_POLL_MS;
 
@@ -653,6 +735,7 @@ export function useVoiceCapture({
           }
         }, VAD_POLL_MS);
       } catch {
+        vadActiveRef.current = false;
         // If Web Audio API fails, continuous recording still works via manual Stop button
       }
     },
@@ -665,6 +748,7 @@ export function useVoiceCapture({
     }
 
     setErrorMessage(null);
+    consecutiveFastRestartsRef.current = 0;
     const online = resolveOnlineState(isOnlineRef.current);
     const canUseMediaRecorder =
       online &&
@@ -684,11 +768,33 @@ export function useVoiceCapture({
       return;
     }
 
+    // Create and resume AudioContext synchronously within the user gesture
+    // before awaiting getUserMedia so iOS Safari unlocks Web Audio for VAD.
+    let preCreatedCtx: AudioContext | null = null;
+    const AudioCtx = getAudioContextCtor();
+    if (AudioCtx) {
+      try {
+        preCreatedCtx = new AudioCtx();
+        if (typeof preCreatedCtx.resume === "function") {
+          void preCreatedCtx.resume();
+        }
+      } catch {
+        preCreatedCtx = null;
+      }
+    }
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (unmountedRef.current) {
         for (const track of stream.getTracks()) {
           track.stop();
+        }
+        if (preCreatedCtx) {
+          try {
+            void preCreatedCtx.close();
+          } catch {
+            // ignore close errors
+          }
         }
         return;
       }
@@ -699,8 +805,15 @@ export function useVoiceCapture({
 
       setStatus("listening");
       startNextMediaSegment(stream, mimeType);
-      attachVad(stream);
+      attachVad(stream, preCreatedCtx);
     } catch (err) {
+      if (preCreatedCtx) {
+        try {
+          void preCreatedCtx.close();
+        } catch {
+          // ignore close errors
+        }
+      }
       stopMediaStream();
       const errName =
         err instanceof DOMException || err instanceof Error ? err.name : "";
@@ -724,7 +837,7 @@ export function useVoiceCapture({
 
   const stopVoice = useCallback(() => {
     isSessionActiveRef.current = false;
-    const vadWasActive = audioContextRef.current !== null;
+    const vadWasActive = vadActiveRef.current;
     clearVad();
     clearRecognitionRestartTimer();
 
@@ -733,7 +846,7 @@ export function useVoiceCapture({
       mediaRecorderRef.current.state === "recording"
     ) {
       // If VAD was active and no speech was detected in the trailing segment, discard it;
-      // if VAD wasn't available, always flush on stop.
+      // if VAD wasn't running (e.g. suspended AudioContext on iOS), always flush on stop.
       discardNextStopRef.current =
         vadWasActive && !segmentHasSpeechRef.current;
       try {

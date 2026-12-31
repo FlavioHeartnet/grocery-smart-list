@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  BRAZIL_TIMEZONE,
   computeNormalizedUnitPrice,
+  extractBrazilDateKey,
   formatBRL,
   formatDateBR,
   slugifyCanonicalKey,
@@ -78,9 +80,20 @@ describe("formatBRL", () => {
   });
 });
 
+describe("extractBrazilDateKey", () => {
+  it("uses America/Sao_Paulo timezone for full ISO timestamps and preserves date-only strings", () => {
+    expect(BRAZIL_TIMEZONE).toBe("America/Sao_Paulo");
+    // 2027-01-01T00:30:00.000Z is 2026-12-31 21:30 in Brazil (BRT, UTC-3)
+    expect(extractBrazilDateKey("2027-01-01T00:30:00.000Z")).toBe("2026-12-31");
+    expect(extractBrazilDateKey("2026-03-05")).toBe("2026-03-05");
+  });
+});
+
 describe("formatDateBR", () => {
-  it("formats ISO dates as dd/mm/yyyy in pt-BR", () => {
+  it("formats ISO dates as dd/mm/yyyy in pt-BR using Brazil timezone", () => {
     expect(formatDateBR("2026-12-31T12:00:00.000Z")).toBe("31/12/2026");
+    // 2027-01-01T00:30:00.000Z is 2026-12-31 21:30 BRT
+    expect(formatDateBR("2027-01-01T00:30:00.000Z")).toBe("31/12/2026");
     expect(formatDateBR("2026-03-05")).toBe("05/03/2026");
   });
 });

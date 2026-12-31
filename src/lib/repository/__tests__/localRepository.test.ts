@@ -353,5 +353,65 @@ describe("localRepository", () => {
     expect(updatedNegative.totalPrice).toBe(3.0);
     expect(updatedNegative.normalizedUnitPrice).toBe(3.0);
   });
+
+  it("falls back to canonicalKey 'item' for emoji-only and symbol-only item names", async () => {
+    const household = await repo.ensureUserHousehold(userA);
+    const trip = await repo.createTrip(household.id, {
+      supermarketName: "Carrefour",
+      createdBy: userA.uid,
+    });
+
+    const emojiItem = await repo.addItem(household.id, trip.id, {
+      name: "🍎",
+      quantity: 1,
+      unit: "un",
+      unitPrice: 4.5,
+      inputMethod: "manual",
+      createdBy: userA.uid,
+    });
+
+    expect(emojiItem.canonicalKey).toBe("item");
+
+    const updatedToSymbols = await repo.updateItem(
+      household.id,
+      trip.id,
+      emojiItem.id,
+      { name: "???" }
+    );
+
+    expect(updatedToSymbols.canonicalKey).toBe("item");
+  });
+
+  it("clamps oversized strings (rawTranscript, name, canonicalName, brand, supermarketName) to Firestore rule bounds", async () => {
+    const household = await repo.ensureUserHousehold(userA);
+    const trip = await repo.createTrip(household.id, {
+      supermarketName: "M".repeat(200),
+      createdBy: userA.uid,
+    });
+
+    expect(trip.supermarketName).toHaveLength(120);
+
+    const updatedTrip = await repo.updateTrip(household.id, trip.id, {
+      supermarketName: "S".repeat(180),
+    });
+    expect(updatedTrip.supermarketName).toHaveLength(120);
+
+    const item = await repo.addItem(household.id, trip.id, {
+      name: "N".repeat(250),
+      canonicalName: "C".repeat(250),
+      brand: "B".repeat(150),
+      rawTranscript: "T".repeat(650),
+      quantity: 1,
+      unit: "un",
+      unitPrice: 10,
+      inputMethod: "voice",
+      createdBy: userA.uid,
+    });
+
+    expect(item.name).toHaveLength(200);
+    expect(item.canonicalName).toHaveLength(200);
+    expect(item.brand).toHaveLength(100);
+    expect(item.rawTranscript).toHaveLength(500);
+  });
 });
 

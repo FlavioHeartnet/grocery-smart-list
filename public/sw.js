@@ -1,5 +1,12 @@
-const CACHE_NAME = "grocery-smart-list-shell-v1";
-const APP_SHELL_ASSETS = ["/", "/manifest.webmanifest", "/icons/icon.svg"];
+const CACHE_NAME = "grocery-smart-list-v2";
+const APP_SHELL_ASSETS = [
+  "/",
+  "/manifest.webmanifest",
+  "/icons/icon.svg",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/icons/apple-touch-icon.png",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -42,6 +49,15 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Never cache or serve SWR for Next.js RSC requests.
+  if (
+    request.headers.get("RSC") ||
+    url.searchParams.has("_rsc") ||
+    request.headers.get("Next-Router-State-Tree")
+  ) {
+    return;
+  }
+
   // Network-first for HTML navigations so fresh deployments load when online,
   // falling back to cached shell when offline.
   if (request.mode === "navigate") {
@@ -60,6 +76,16 @@ self.addEventListener("fetch", (event) => {
             .then((cached) => cached || caches.match("/"))
         )
     );
+    return;
+  }
+
+  // Restrict SWR caching strictly to static assets, icons, and the web manifest.
+  const isCacheableStaticAsset =
+    url.pathname.startsWith("/_next/static/") ||
+    url.pathname.startsWith("/icons/") ||
+    url.pathname === "/manifest.webmanifest";
+
+  if (!isCacheableStaticAsset) {
     return;
   }
 

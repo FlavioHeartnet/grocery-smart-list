@@ -116,6 +116,31 @@ describe("dashboardMetrics", () => {
         currentMonthSpent: 0,
       });
     });
+
+    it("counts late-evening BRT trips after 21:00 (next UTC day/month) in the Brazilian month", () => {
+      // 2027-01-01T00:30:00.000Z is 2026-12-31 21:30 BRT (month 2026-12)
+      const trips: ShoppingTrip[] = [
+        makeTrip({
+          id: "t_dec_evening",
+          status: "completed",
+          completedAt: "2027-01-01T00:30:00.000Z",
+          totalAmount: 145.5,
+        }),
+        makeTrip({
+          id: "t_dec_day",
+          status: "completed",
+          completedAt: "2026-12-15T15:00:00.000Z",
+          totalAmount: 54.5,
+        }),
+      ];
+
+      const kpis = computeSummaryKpis(
+        trips,
+        new Date("2027-01-01T00:30:00.000Z")
+      );
+
+      expect(kpis.currentMonthSpent).toBe(200);
+    });
   });
 
   describe("computeSpendingByDay", () => {
@@ -179,6 +204,29 @@ describe("dashboardMetrics", () => {
         itemCount: 7,
         supermarkets: ["Assaí"],
       });
+    });
+
+    it("buckets late-evening BRT trips after 21:00 on the Brazilian calendar day", () => {
+      const series = computeSpendingByDay([
+        makeTrip({
+          id: "t_nye_brt",
+          supermarketName: "Carrefour",
+          completedAt: "2027-01-01T00:30:00.000Z",
+          totalAmount: 89.9,
+          itemCount: 3,
+        }),
+      ]);
+
+      expect(series).toEqual([
+        {
+          dateKey: "2026-12-31",
+          label: "31/12/2026",
+          totalAmount: 89.9,
+          tripCount: 1,
+          itemCount: 3,
+          supermarkets: ["Carrefour"],
+        },
+      ]);
     });
   });
 
@@ -329,6 +377,33 @@ describe("dashboardMetrics", () => {
 
       expect(result.points).toHaveLength(1);
       expect(result.percentChange).toBeNull();
+    });
+
+    it("excludes entries with normalizedUnitPrice <= 0 so unpriced items do not distort the chart", () => {
+      const withZeroPrice: PriceHistoryEntry[] = [
+        ...entries,
+        makeHistoryEntry({
+          id: "e_zero",
+          date: "2026-12-20T10:00:00.000Z",
+          brand: "Sem Preço",
+          supermarketName: "Carrefour",
+          unitPrice: 0,
+          normalizedUnitPrice: 0,
+          totalPrice: 0,
+          itemName: "Leite condensado sem preço",
+        }),
+      ];
+
+      const result = buildPriceEvolutionSeries(withZeroPrice);
+
+      expect(result.points).toHaveLength(3);
+      expect(result.points.map((p) => p.normalizedUnitPrice)).toEqual([
+        6.0, 6.9, 7.45,
+      ]);
+      expect(result.minPrice).toBe(6.0);
+      expect(result.latestPrice).toBe(7.45);
+      expect(result.percentChange).toBeCloseTo(24.2, 1);
+      expect(result.availableBrands).toEqual(["Itambé", "Moça"]);
     });
   });
 });

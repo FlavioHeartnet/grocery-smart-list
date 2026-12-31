@@ -5,14 +5,15 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   onSnapshot,
   orderBy,
   query,
   setDoc,
   updateDoc,
   writeBatch,
+  type DocumentReference,
   type Firestore,
-  type WriteBatch,
 } from "firebase/firestore";
 import { getFirebaseDb } from "@/lib/firebase/client";
 import {
@@ -44,9 +45,24 @@ import type {
 } from "@/types/grocery";
 
 const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const MAX_BATCH_OPS = 450;
+
+const MAX_NAME_LEN = 200;
+const MAX_CANONICAL_NAME_LEN = 200;
+const MAX_BRAND_LEN = 100;
+const MAX_RAW_TRANSCRIPT_LEN = 500;
+const MAX_SUPERMARKET_NAME_LEN = 120;
 
 function roundCurrency(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+function roundQuantity(value: number): number {
+  return Math.round(value * 10000) / 10000;
+}
+
+function clampStr(s: string, maxLen: number): string {
+  return s.length > maxLen ? s.slice(0, maxLen) : s;
 }
 
 function generateInviteCode(): string {
@@ -92,6 +108,54 @@ async function commitOfflineSafe(promise: Promise<void>): Promise<void> {
     return;
   }
   await promise;
+}
+
+type BatchOp =
+  | { type: "set"; ref: DocumentReference; data: Record<string, unknown> }
+  | { type: "update"; ref: DocumentReference; data: Record<string, unknown> }
+  | { type: "delete"; ref: DocumentReference };
+
+interface BatchWriter {
+  set(ref: DocumentReference, data: Record<string, unknown>): void;
+  update(ref: DocumentReference, data: Record<string, unknown>): void;
+  delete(ref: DocumentReference): void;
+}
+
+/**
+ * Collects Firestore write operations and commits them in chunks of at most
+ * MAX_BATCH_OPS (450) to stay safely below Firestore's 500-op WriteBatch limit.
+ */
+class BatchQueue implements BatchWriter {
+  private ops: BatchOp[] = [];
+
+  set(ref: DocumentReference, data: Record<string, unknown>): void {
+    this.ops.push({ type: "set", ref, data });
+  }
+
+  update(ref: DocumentReference, data: Record<string, unknown>): void {
+    this.ops.push({ type: "update", ref, data });
+  }
+
+  delete(ref: DocumentReference): void {
+    this.ops.push({ type: "delete", ref });
+  }
+
+  async commitAll(db: Firestore): Promise<void> {
+    for (let i = 0; i < this.ops.length; i += MAX_BATCH_OPS) {
+      const chunk = this.ops.slice(i, i + MAX_BATCH_OPS);
+      const batch = writeBatch(db);
+      for (const op of chunk) {
+        if (op.type === "set") {
+          batch.set(op.ref, op.data);
+        } else if (op.type === "update") {
+          batch.update(op.ref, op.data);
+        } else {
+          batch.delete(op.ref);
+        }
+      }
+      await commitOfflineSafe(batch.commit());
+    }
+  }
 }
 
 function resolveItemPrices(
@@ -148,14 +212,97 @@ interface PendingProductMutation {
   normalizedUnitHint?: ProductSummary["normalizedUnit"];
 }
 
+function mergeProductSummaryIncrementally(
+  canonicalKey: string,
+  existing: ProductSummary,
+  upserts: PriceHistoryEntry[],
+  canonicalNameHint?: string,
+  normalizedUnitHint?: ProductSummary["normalizedUnit"]
+): ProductSummary {
+  const sortedUpserts = [...upserts].sort((a, b) => {
+    if (a.date !== b.date) {
+      return a.date < b.date ? -1 : 1;
+    }
+    if (a.id !== b.id) {
+      return a.id < b.id ? -1 : 1;
+    }
+    return 0;
+  });
+
+  const positivePrices: number[] = [];
+  if (Number.isFinite(existing.minUnitPrice) && existing.minUnitPrice > 0) {
+    positivePrices.push(existing.minUnitPrice);
+  }
+  if (Number.isFinite(existing.maxUnitPrice) && existing.maxUnitPrice > 0) {
+    positivePrices.push(existing.maxUnitPrice);
+  }
+
+  let addedSpent = 0;
+  let addedQuantity = 0;
+  for (const entry of sortedUpserts) {
+    if (Number.isFinite(entry.normalizedUnitPrice) && entry.normalizedUnitPrice > 0) {
+      positivePrices.push(entry.normalizedUnitPrice);
+    }
+    if (Number.isFinite(entry.totalPrice)) {
+      addedSpent += entry.totalPrice;
+    }
+    if (Number.isFinite(entry.quantity)) {
+      addedQuantity += entry.quantity;
+    }
+  }
+
+  const minUnitPrice =
+    positivePrices.length > 0 ? roundCurrency(Math.min(...positivePrices)) : 0;
+  const maxUnitPrice =
+    positivePrices.length > 0 ? roundCurrency(Math.max(...positivePrices)) : 0;
+
+  const latestUpsert = sortedUpserts[sortedUpserts.length - 1];
+  const existingLastDate = existing.lastPurchasedAt ?? "";
+  const useLatestUpsert = latestUpsert.date >= existingLastDate;
+
+  const merged: ProductSummary = {
+    canonicalKey,
+    canonicalName: canonicalNameHint ?? existing.canonicalName,
+    normalizedUnit: normalizedUnitHint ?? existing.normalizedUnit,
+    purchaseCount: (Number.isFinite(existing.purchaseCount) ? existing.purchaseCount : 0) + sortedUpserts.length,
+    totalSpent: roundCurrency(
+      (Number.isFinite(existing.totalSpent) ? existing.totalSpent : 0) + addedSpent
+    ),
+    totalQuantityBought: roundQuantity(
+      (Number.isFinite(existing.totalQuantityBought)
+        ? existing.totalQuantityBought
+        : 0) + addedQuantity
+    ),
+    minUnitPrice,
+    maxUnitPrice,
+    lastUnitPrice: useLatestUpsert
+      ? roundCurrency(
+          Number.isFinite(latestUpsert.normalizedUnitPrice)
+            ? latestUpsert.normalizedUnitPrice
+            : 0
+        )
+      : existing.lastUnitPrice,
+    lastPurchasedAt: useLatestUpsert ? latestUpsert.date : existing.lastPurchasedAt,
+  };
+
+  const lastSupermarket = useLatestUpsert
+    ? latestUpsert.supermarketName
+    : existing.lastSupermarket;
+  if (lastSupermarket) {
+    merged.lastSupermarket = lastSupermarket;
+  }
+
+  return merged;
+}
+
 /**
  * Reads existing priceHistory docs (which resolve from local cache offline),
  * applies in-memory upserts/deletes, recomputes the ProductSummary, and queues
- * all priceHistory + product summary writes into the provided WriteBatch.
+ * all priceHistory + product summary writes into the provided BatchWriter.
  */
 async function stageProductSummaryRecompute(
   db: Firestore,
-  batch: WriteBatch,
+  batch: BatchWriter,
   householdId: string,
   canonicalKey: string,
   mutation: PendingProductMutation
@@ -171,6 +318,9 @@ async function stageProductSummaryRecompute(
   );
 
   const historySnap = await getDocs(historyCol);
+  const isUncachedOfflineHistory =
+    historySnap.metadata.fromCache && historySnap.empty;
+
   const entriesMap = new Map<string, PriceHistoryEntry>();
   historySnap.docs.forEach((docSnap) => {
     entriesMap.set(docSnap.id, {
@@ -191,6 +341,30 @@ async function stageProductSummaryRecompute(
       doc(historyCol, entryId),
       stripUndefined(entryPayload as Record<string, unknown>)
     );
+  }
+
+  // Offline guard (C3): when priceHistory was never cached locally, avoid
+  // overwriting or deleting an existing ProductSummary with partial data.
+  if (isUncachedOfflineHistory) {
+    const existingSnap = await getDoc(productRef);
+    if (existingSnap.exists()) {
+      if (mutation.upserts.length === 0) {
+        return;
+      }
+      const existing = existingSnap.data() as ProductSummary;
+      const merged = mergeProductSummaryIncrementally(
+        canonicalKey,
+        existing,
+        mutation.upserts,
+        mutation.canonicalNameHint,
+        mutation.normalizedUnitHint
+      );
+      batch.set(
+        productRef,
+        stripUndefined(merged as unknown as Record<string, unknown>)
+      );
+      return;
+    }
   }
 
   const allEntries = Array.from(entriesMap.values());
@@ -313,6 +487,7 @@ export const firestoreRepository: GroceryRepository = {
     // so Firestore Security Rules permit the subsequent getDoc.
     await updateDoc(householdRef, {
       memberIds: arrayUnion(user.uid),
+      lastJoinCode: `${normalizedCode}:${user.uid}`,
       updatedAt: now,
     });
 
@@ -385,12 +560,13 @@ export const firestoreRepository: GroceryRepository = {
     const db = requireDb();
     const now = new Date().toISOString();
     const tripRef = doc(collection(db, "households", householdId, "trips"));
+    const supermarketName = input.supermarketName
+      ? clampStr(input.supermarketName.trim(), MAX_SUPERMARKET_NAME_LEN)
+      : "";
 
     const trip: ShoppingTrip = {
       id: tripRef.id,
-      ...(input.supermarketName?.trim()
-        ? { supermarketName: input.supermarketName.trim() }
-        : {}),
+      ...(supermarketName ? { supermarketName } : {}),
       status: "active",
       startedAt: now,
       totalAmount: 0,
@@ -437,7 +613,10 @@ export const firestoreRepository: GroceryRepository = {
     };
 
     if (updates.supermarketName !== undefined) {
-      const trimmed = updates.supermarketName.trim();
+      const trimmed = clampStr(
+        updates.supermarketName.trim(),
+        MAX_SUPERMARKET_NAME_LEN
+      );
       if (trimmed) {
         updatedTrip.supermarketName = trimmed;
         updatePayload.supermarketName = trimmed;
@@ -447,8 +626,7 @@ export const firestoreRepository: GroceryRepository = {
       }
     }
 
-    const batch = writeBatch(db);
-    batch.update(tripRef, updatePayload);
+    const queue = new BatchQueue();
 
     if (
       updatedTrip.status === "completed" &&
@@ -479,11 +657,12 @@ export const firestoreRepository: GroceryRepository = {
       }
 
       for (const [key, mutation] of mutationsByProduct.entries()) {
-        await stageProductSummaryRecompute(db, batch, householdId, key, mutation);
+        await stageProductSummaryRecompute(db, queue, householdId, key, mutation);
       }
     }
 
-    await commitOfflineSafe(batch.commit());
+    queue.update(tripRef, updatePayload);
+    await queue.commitAll(db);
     return updatedTrip;
   },
 
@@ -526,15 +705,23 @@ export const firestoreRepository: GroceryRepository = {
       ? doc(itemsCollection, input.id)
       : doc(itemsCollection);
 
-    const [tripSnap, itemsSnap] = await Promise.all([
-      getDoc(tripRef),
-      getDocs(itemsCollection),
-    ]);
+    const tripSnap = await getDoc(tripRef);
 
-    const trimmedName = input.name.trim();
-    const canonicalName = (input.canonicalName ?? trimmedName).trim();
-    const canonicalKey =
-      input.canonicalKey?.trim() || slugifyCanonicalKey(canonicalName);
+    const trimmedName = clampStr(input.name.trim(), MAX_NAME_LEN);
+    const canonicalName = clampStr(
+      (input.canonicalName ?? trimmedName).trim(),
+      MAX_CANONICAL_NAME_LEN
+    );
+    const canonicalKey = clampStr(
+      input.canonicalKey?.trim() || slugifyCanonicalKey(canonicalName) || "item",
+      MAX_CANONICAL_NAME_LEN
+    );
+    const trimmedBrand = input.brand
+      ? clampStr(input.brand.trim(), MAX_BRAND_LEN)
+      : "";
+    const clampedTranscript = input.rawTranscript
+      ? clampStr(input.rawTranscript, MAX_RAW_TRANSCRIPT_LEN)
+      : "";
 
     const prices = resolveItemPrices(
       input.quantity,
@@ -548,7 +735,7 @@ export const firestoreRepository: GroceryRepository = {
       name: trimmedName,
       canonicalKey,
       canonicalName,
-      ...(input.brand?.trim() ? { brand: input.brand.trim() } : {}),
+      ...(trimmedBrand ? { brand: trimmedBrand } : {}),
       quantity: prices.quantity,
       unit: input.unit,
       unitPrice: prices.unitPrice,
@@ -557,35 +744,18 @@ export const firestoreRepository: GroceryRepository = {
       normalizedUnit: input.normalizedUnit ?? prices.normalizedUnit,
       totalPrice: prices.totalPrice,
       inputMethod: input.inputMethod,
-      ...(input.rawTranscript ? { rawTranscript: input.rawTranscript } : {}),
+      ...(clampedTranscript ? { rawTranscript: clampedTranscript } : {}),
       createdBy: input.createdBy,
       createdAt: now,
       updatedAt: now,
     };
 
-    // Compute new trip totals in memory from local-cache snapshot + new item
-    const itemsById = new Map<string, number>();
-    itemsSnap.docs.forEach((docSnap) => {
-      const data = docSnap.data() as ShoppingItem;
-      itemsById.set(
-        docSnap.id,
-        Number.isFinite(data.totalPrice) ? data.totalPrice : 0
-      );
-    });
-    itemsById.set(item.id, item.totalPrice);
-
-    let totalAmount = 0;
-    itemsById.forEach((val) => {
-      totalAmount += val;
-    });
-    totalAmount = roundCurrency(totalAmount);
-
     const batch = writeBatch(db);
     const { id: _ignoredId, ...payload } = item;
     batch.set(itemRef, stripUndefined(payload as Record<string, unknown>));
     batch.update(tripRef, {
-      totalAmount,
-      itemCount: itemsById.size,
+      totalAmount: increment(prices.totalPrice),
+      itemCount: increment(1),
       updatedAt: now,
     });
 
@@ -633,10 +803,9 @@ export const firestoreRepository: GroceryRepository = {
     );
     const itemRef = doc(itemsCollection, itemId);
 
-    const [tripSnap, existingSnap, itemsSnap] = await Promise.all([
+    const [tripSnap, existingSnap] = await Promise.all([
       getDoc(tripRef),
       getDoc(itemRef),
-      getDocs(itemsCollection),
     ]);
 
     if (!existingSnap.exists()) {
@@ -650,20 +819,30 @@ export const firestoreRepository: GroceryRepository = {
 
     const now = new Date().toISOString();
     const nextName =
-      updates.name !== undefined ? updates.name.trim() : existing.name;
+      updates.name !== undefined
+        ? clampStr(updates.name.trim(), MAX_NAME_LEN)
+        : existing.name;
     const nextCanonicalName =
       updates.canonicalName !== undefined
-        ? updates.canonicalName.trim()
+        ? clampStr(updates.canonicalName.trim(), MAX_CANONICAL_NAME_LEN)
         : updates.name !== undefined && existing.canonicalName === existing.name
-          ? nextName
+          ? clampStr(nextName, MAX_CANONICAL_NAME_LEN)
           : existing.canonicalName;
     const nextCanonicalKey =
       updates.canonicalKey !== undefined
-        ? updates.canonicalKey.trim()
+        ? clampStr(
+            updates.canonicalKey.trim() ||
+              slugifyCanonicalKey(nextCanonicalName) ||
+              "item",
+            MAX_CANONICAL_NAME_LEN
+          )
         : updates.canonicalName !== undefined ||
             (updates.name !== undefined &&
               existing.canonicalName === existing.name)
-          ? slugifyCanonicalKey(nextCanonicalName)
+          ? clampStr(
+              slugifyCanonicalKey(nextCanonicalName) || "item",
+              MAX_CANONICAL_NAME_LEN
+            )
           : existing.canonicalKey;
 
     const rawQuantity = updates.quantity ?? existing.quantity;
@@ -707,7 +886,7 @@ export const firestoreRepository: GroceryRepository = {
     };
 
     if (updates.brand !== undefined) {
-      const trimmedBrand = updates.brand.trim();
+      const trimmedBrand = clampStr(updates.brand.trim(), MAX_BRAND_LEN);
       if (trimmedBrand) {
         updatedItem.brand = trimmedBrand;
       } else {
@@ -715,29 +894,16 @@ export const firestoreRepository: GroceryRepository = {
       }
     }
 
-    // Recompute trip totals in memory
-    const itemsById = new Map<string, number>();
-    itemsSnap.docs.forEach((docSnap) => {
-      const data = docSnap.data() as ShoppingItem;
-      itemsById.set(
-        docSnap.id,
-        Number.isFinite(data.totalPrice) ? data.totalPrice : 0
-      );
-    });
-    itemsById.set(updatedItem.id, updatedItem.totalPrice);
-
-    let totalAmount = 0;
-    itemsById.forEach((val) => {
-      totalAmount += val;
-    });
-    totalAmount = roundCurrency(totalAmount);
+    const existingTotal = Number.isFinite(existing.totalPrice)
+      ? existing.totalPrice
+      : 0;
+    const deltaTotal = roundCurrency(prices.totalPrice - existingTotal);
 
     const batch = writeBatch(db);
     const { id: _ignoredId, ...payload } = updatedItem;
     batch.set(itemRef, stripUndefined(payload as Record<string, unknown>));
     batch.update(tripRef, {
-      totalAmount,
-      itemCount: itemsById.size,
+      totalAmount: increment(deltaTotal),
       updatedAt: now,
     });
 
@@ -799,10 +965,9 @@ export const firestoreRepository: GroceryRepository = {
     );
     const itemRef = doc(itemsCollection, itemId);
 
-    const [tripSnap, existingSnap, itemsSnap] = await Promise.all([
+    const [tripSnap, existingSnap] = await Promise.all([
       getDoc(tripRef),
       getDoc(itemRef),
-      getDocs(itemsCollection),
     ]);
 
     if (!existingSnap.exists()) {
@@ -811,30 +976,15 @@ export const firestoreRepository: GroceryRepository = {
 
     const existing = existingSnap.data() as ShoppingItem;
     const now = new Date().toISOString();
-
-    const itemsById = new Map<string, number>();
-    itemsSnap.docs.forEach((docSnap) => {
-      if (docSnap.id === itemId) {
-        return;
-      }
-      const data = docSnap.data() as ShoppingItem;
-      itemsById.set(
-        docSnap.id,
-        Number.isFinite(data.totalPrice) ? data.totalPrice : 0
-      );
-    });
-
-    let totalAmount = 0;
-    itemsById.forEach((val) => {
-      totalAmount += val;
-    });
-    totalAmount = roundCurrency(totalAmount);
+    const existingTotal = Number.isFinite(existing.totalPrice)
+      ? existing.totalPrice
+      : 0;
 
     const batch = writeBatch(db);
     batch.delete(itemRef);
     batch.update(tripRef, {
-      totalAmount,
-      itemCount: itemsById.size,
+      totalAmount: increment(-existingTotal),
+      itemCount: increment(-1),
       updatedAt: now,
     });
 
@@ -912,14 +1062,7 @@ export const firestoreRepository: GroceryRepository = {
       updatedAt: now,
     };
 
-    const batch = writeBatch(db);
-    batch.update(tripRef, {
-      totalAmount,
-      itemCount: items.length,
-      status: "completed",
-      completedAt,
-      updatedAt: now,
-    });
+    const queue = new BatchQueue();
 
     const mutationsByProduct = new Map<string, PendingProductMutation>();
     for (const item of items) {
@@ -938,10 +1081,19 @@ export const firestoreRepository: GroceryRepository = {
     }
 
     for (const [key, mutation] of mutationsByProduct.entries()) {
-      await stageProductSummaryRecompute(db, batch, householdId, key, mutation);
+      await stageProductSummaryRecompute(db, queue, householdId, key, mutation);
     }
 
-    await commitOfflineSafe(batch.commit());
+    // Place final trip completion update in the last chunk (I6)
+    queue.update(tripRef, {
+      totalAmount,
+      itemCount: items.length,
+      status: "completed",
+      completedAt,
+      updatedAt: now,
+    });
+
+    await queue.commitAll(db);
     return completedTrip;
   },
 

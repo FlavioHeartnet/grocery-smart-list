@@ -19,6 +19,63 @@ import type { ParsedVoiceItem } from "@/types/grocery";
 
 export const runtime = "nodejs";
 
+const MAX_AUDIO_BYTES = 4 * 1024 * 1024; // 4 MB
+const MAX_TRANSCRIPT_LENGTH = 500;
+const HARD_MAX_TRANSCRIPT_LENGTH = 1000;
+const MAX_EXISTING_PRODUCTS = 200;
+
+const ALLOWED_AUDIO_MIMES = new Set([
+  "audio/webm",
+  "audio/mp4",
+  "audio/mpeg",
+  "audio/ogg",
+  "audio/wav",
+  "audio/aac",
+  "audio/x-m4a",
+  "application/octet-stream",
+]);
+
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_REQUESTS = 60;
+const rateLimitBuckets = new Map<string, number[]>();
+
+function getClientIp(req: Request): string {
+  const forwarded = req.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const first = forwarded.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  const realIp = req.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
+  return "unknown";
+}
+
+function checkRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const windowStart = now - RATE_LIMIT_WINDOW_MS;
+
+  if (rateLimitBuckets.size > 1000) {
+    for (const [key, stamps] of rateLimitBuckets.entries()) {
+      const recent = stamps.filter((ts) => ts > windowStart);
+      if (recent.length === 0) {
+        rateLimitBuckets.delete(key);
+      } else {
+        rateLimitBuckets.set(key, recent);
+      }
+    }
+  }
+
+  const existing = rateLimitBuckets.get(ip) ?? [];
+  const recent = existing.filter((ts) => ts > windowStart);
+  if (recent.length >= RATE_LIMIT_MAX_REQUESTS) {
+    rateLimitBuckets.set(ip, recent);
+    return false;
+  }
+  recent.push(now);
+  rateLimitBuckets.set(ip, recent);
+  return true;
+}
+
 const jsonBodySchema = z.object({
   transcript: z.string().optional(),
   existingProducts: z.array(existingProductRefSchema).optional(),
@@ -33,11 +90,13 @@ function finalizeGeminiItem(
   fallbackTranscript: string | undefined,
   existingProducts?: ExistingProductRef[]
 ): ParsedVoiceItem {
-  const quantity = raw.quantity > 0 ? raw.quantity : 1;
-  const unit = raw.unit;
+  const cleanName = raw.name?.trim() || "";
+  const quantity =
+    raw.quantity !== undefined && raw.quantity > 0 ? raw.quantity : 1;
+  const unit = raw.unit ?? "un";
 
-  let totalPrice = round2(raw.totalPrice);
-  let unitPrice = round2(raw.unitPrice);
+  let totalPrice = round2(raw.totalPrice ?? 0);
+  let unitPrice = round2(raw.unitPrice ?? 0);
 
   if (totalPrice <= 0 && unitPrice > 0) {
     totalPrice = round2(unitPrice * quantity);
@@ -51,7 +110,7 @@ function finalizeGeminiItem(
     totalPrice
   );
 
-  const baseName = raw.canonicalName?.trim() || raw.name.trim();
+  const baseName = raw.canonicalName?.trim() || cleanName;
   const matched = matchExistingProduct(baseName, existingProducts);
 
   const canonicalKey =
@@ -69,7 +128,7 @@ function finalizeGeminiItem(
   const brand = raw.brand?.trim() || matched.brand;
 
   return parsedVoiceItemSchema.parse({
-    name: raw.name.trim(),
+    name: cleanName,
     canonicalKey,
     canonicalName,
     ...(brand ? { brand } : {}),
@@ -91,13 +150,24 @@ function parseExistingProductsField(raw: unknown): ExistingProductRef[] {
   try {
     const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
     const result = z.array(existingProductRefSchema).safeParse(parsed);
-    return result.success ? result.data : [];
+    return result.success ? result.data.slice(0, MAX_EXISTING_PRODUCTS) : [];
   } catch {
     return [];
   }
 }
 
 export async function POST(req: Request): Promise<Response> {
+  const clientIp = getClientIp(req);
+  if (!checkRateLimit(clientIp)) {
+    return NextResponse.json(
+      {
+        error:
+          "Muitas requisições de voz em sequência. Aguarde alguns segundos e tente novamente.",
+      },
+      { status: 429 }
+    );
+  }
+
   const contentType = req.headers.get("content-type") ?? "";
   let transcript: string | undefined;
   let existingProducts: ExistingProductRef[] = [];
@@ -119,10 +189,41 @@ export async function POST(req: Request): Promise<Response> {
       }
 
       if (audioEntry instanceof Blob && audioEntry.size > 0) {
-        const buffer = Buffer.from(await audioEntry.arrayBuffer());
+        if (audioEntry.size > MAX_AUDIO_BYTES) {
+          return NextResponse.json(
+            {
+              error:
+                "Arquivo de áudio muito grande (limite de 4 MB). Grave um trecho mais curto.",
+            },
+            { status: 413 }
+          );
+        }
+
         const normalizedMimeType =
-          (audioEntry.type || "audio/webm").split(";")[0]?.trim() ||
+          (audioEntry.type || "audio/webm").split(";")[0]?.trim().toLowerCase() ||
           "audio/webm";
+
+        if (!ALLOWED_AUDIO_MIMES.has(normalizedMimeType)) {
+          return NextResponse.json(
+            {
+              error:
+                "Formato de áudio não suportado. Envie um áudio em WebM, MP4, OGG, WAV, MP3 ou AAC.",
+            },
+            { status: 415 }
+          );
+        }
+
+        const buffer = Buffer.from(await audioEntry.arrayBuffer());
+        if (buffer.byteLength > MAX_AUDIO_BYTES) {
+          return NextResponse.json(
+            {
+              error:
+                "Arquivo de áudio muito grande (limite de 4 MB). Grave um trecho mais curto.",
+            },
+            { status: 413 }
+          );
+        }
+
         audioData = {
           dataBase64: buffer.toString("base64"),
           mimeType: normalizedMimeType,
@@ -143,7 +244,10 @@ export async function POST(req: Request): Promise<Response> {
           );
         }
         transcript = validated.data.transcript?.trim() || undefined;
-        existingProducts = validated.data.existingProducts ?? [];
+        existingProducts = (validated.data.existingProducts ?? []).slice(
+          0,
+          MAX_EXISTING_PRODUCTS
+        );
       }
     }
   } catch {
@@ -154,6 +258,21 @@ export async function POST(req: Request): Promise<Response> {
       },
       { status: 400 }
     );
+  }
+
+  if (transcript) {
+    if (transcript.length > HARD_MAX_TRANSCRIPT_LENGTH) {
+      return NextResponse.json(
+        {
+          error:
+            "A transcrição enviada é muito longa (máximo de 1000 caracteres).",
+        },
+        { status: 400 }
+      );
+    }
+    if (transcript.length > MAX_TRANSCRIPT_LENGTH) {
+      transcript = transcript.slice(0, MAX_TRANSCRIPT_LENGTH);
+    }
   }
 
   if (!audioData && !transcript) {
@@ -190,6 +309,13 @@ export async function POST(req: Request): Promise<Response> {
       audio: audioData,
       existingProducts,
     });
+
+    if (rawExtraction.noItem === true || !rawExtraction.name?.trim()) {
+      return NextResponse.json(
+        { item: null, noItem: true, source: "gemini" },
+        { status: 200 }
+      );
+    }
 
     const item = finalizeGeminiItem(rawExtraction, transcript, existingProducts);
     return NextResponse.json({ item, source: "gemini" }, { status: 200 });

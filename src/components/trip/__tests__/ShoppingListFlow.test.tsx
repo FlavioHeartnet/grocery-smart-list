@@ -237,6 +237,11 @@ describe("Active Shopping List Flow", () => {
     const itemText = await screen.findByText(/Café Melitta/i);
     const swipeContainer = itemText.closest('[role="button"]')!;
 
+    // Hidden delete button should not be tabbable or exposed to assistive tech while closed
+    const hiddenDeleteBtn = screen.getByLabelText(/Excluir Café Melitta/i);
+    expect(hiddenDeleteBtn).toHaveAttribute("tabindex", "-1");
+    expect(hiddenDeleteBtn).toHaveAttribute("aria-hidden", "true");
+
     // Simulate swipe left gesture
     fireEvent.touchStart(swipeContainer, {
       touches: [{ clientX: 260, clientY: 120 }],
@@ -250,6 +255,8 @@ describe("Active Shopping List Flow", () => {
     const deleteBtn = screen.getByRole("button", {
       name: /Excluir Café Melitta/i,
     });
+    expect(deleteBtn).toHaveAttribute("tabindex", "0");
+    expect(deleteBtn).toHaveAttribute("aria-hidden", "false");
     fireEvent.click(deleteBtn);
 
     await waitFor(() => {
@@ -261,5 +268,149 @@ describe("Active Shopping List Flow", () => {
     fireEvent.click(undoBtn);
 
     expect(await screen.findByText(/Café Melitta/i)).toBeInTheDocument();
+  });
+
+  it("restores another member's swipe-deleted item with current user's uid (C4)", async () => {
+    const { repo, household, trip } = await setupTripHarness("test-undo-uid");
+    await repo.addItem(household.id, trip.id, {
+      name: "Azeite Gallo",
+      canonicalKey: "azeite",
+      canonicalName: "Azeite",
+      quantity: 1,
+      unit: "un",
+      unitPrice: 39.9,
+      totalPrice: 39.9,
+      inputMethod: "manual",
+      createdBy: "other-household-member",
+    });
+
+    const addItemSpy = vi.spyOn(repo, "addItem");
+
+    render(
+      <AppProvider repositoryOverride={repo}>
+        <TripDetailPage />
+      </AppProvider>
+    );
+
+    const itemText = await screen.findByText(/Azeite Gallo/i);
+    const swipeContainer = itemText.closest('[role="button"]')!;
+
+    fireEvent.touchStart(swipeContainer, {
+      touches: [{ clientX: 260, clientY: 120 }],
+    });
+    fireEvent.touchMove(swipeContainer, {
+      touches: [{ clientX: 160, clientY: 122 }],
+    });
+    fireEvent.touchEnd(swipeContainer);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Excluir Azeite Gallo/i })
+    );
+
+    const undoBtn = await screen.findByRole("button", { name: /Desfazer/i });
+    fireEvent.click(undoBtn);
+
+    await waitFor(() => {
+      expect(addItemSpy).toHaveBeenCalledWith(
+        household.id,
+        trip.id,
+        expect.objectContaining({
+          name: "Azeite Gallo",
+          createdBy: "local-user",
+        })
+      );
+    });
+  });
+
+  it("parses Brazilian thousands separators and closes modal sheets with Escape (I3)", async () => {
+    const { repo } = await setupTripHarness("test-br-decimals-esc");
+
+    render(
+      <AppProvider repositoryOverride={repo}>
+        <TripDetailPage />
+      </AppProvider>
+    );
+
+    await screen.findByText(/Atacadão/i);
+
+    // Open ManualAddSheet and close with Escape
+    fireEvent.click(screen.getByRole("button", { name: /\+\s*Manual/i }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    // Re-open ManualAddSheet and enter Brazilian thousands formatted price "1.234,56"
+    fireEvent.click(screen.getByRole("button", { name: /\+\s*Manual/i }));
+    fireEvent.change(await screen.findByLabelText(/Produto/i), {
+      target: { value: "Cesta Básica" },
+    });
+    fireEvent.change(screen.getByLabelText(/Quantidade/i), {
+      target: { value: "1" },
+    });
+    fireEvent.change(screen.getByLabelText(/Preço unitário/i), {
+      target: { value: "1.234,56" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Adicionar à lista/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Cesta Básica")).toBeInTheDocument();
+    });
+    expect(screen.getAllByText(/1\.234,56/).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("passes empty string when clearing supermarket name or item brand (I4)", async () => {
+    const { repo, household, trip } = await setupTripHarness("test-clear-fields");
+    const item = await repo.addItem(household.id, trip.id, {
+      name: "Arroz",
+      canonicalKey: "arroz",
+      canonicalName: "Arroz",
+      brand: "Camil",
+      quantity: 1,
+      unit: "kg",
+      unitPrice: 7.5,
+      totalPrice: 7.5,
+      inputMethod: "manual",
+      createdBy: "local-user",
+    });
+
+    const updateTripSpy = vi.spyOn(repo, "updateTrip");
+    const updateItemSpy = vi.spyOn(repo, "updateItem");
+
+    render(
+      <AppProvider repositoryOverride={repo}>
+        <TripDetailPage />
+      </AppProvider>
+    );
+
+    // Clear supermarket name
+    const marketBtn = await screen.findByTitle(/Toque para editar o supermercado/i);
+    fireEvent.click(marketBtn);
+    const marketInput = await screen.findByLabelText(/Nome do supermercado/i);
+    fireEvent.change(marketInput, { target: { value: "   " } });
+    fireEvent.blur(marketInput);
+
+    await waitFor(() => {
+      expect(updateTripSpy).toHaveBeenCalledWith(household.id, trip.id, {
+        supermarketName: "",
+      });
+    });
+
+    // Clear item brand
+    const itemText = await screen.findByText(/^Arroz$/i);
+    fireEvent.click(itemText);
+    const brandInput = await screen.findByLabelText(/Marca/i);
+    fireEvent.change(brandInput, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: /Salvar alterações/i }));
+
+    await waitFor(() => {
+      expect(updateItemSpy).toHaveBeenCalledWith(
+        household.id,
+        trip.id,
+        item.id,
+        expect.objectContaining({ brand: "" })
+      );
+    });
   });
 });

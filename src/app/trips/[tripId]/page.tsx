@@ -287,7 +287,7 @@ export default function TripDetailPage() {
   };
 
   const handleUndoBannerAction = async () => {
-    if (!undoBanner || !household || !tripId) return;
+    if (!undoBanner || !household || !tripId || !user) return;
     const banner = undoBanner;
     setUndoBanner(null);
     if (undoTimerRef.current) {
@@ -311,7 +311,7 @@ export default function TripDetailPage() {
           ...(banner.item.rawTranscript
             ? { rawTranscript: banner.item.rawTranscript }
             : {}),
-          createdBy: banner.item.createdBy,
+          createdBy: user.uid,
         });
         setLastAddedItemId(restored.id);
       }
@@ -336,7 +336,7 @@ export default function TripDetailPage() {
     if (trimmed === (trip.supermarketName ?? "")) return;
     try {
       await repository.updateTrip(household.id, trip.id, {
-        supermarketName: trimmed || undefined,
+        supermarketName: trimmed,
       });
     } catch (err) {
       setActionError(

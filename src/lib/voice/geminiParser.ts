@@ -39,12 +39,13 @@ function buildSystemPrompt(existingProducts?: ExistingProductRef[]): string {
     "- name e canonicalName devem trazer o nome limpo do produto no singular sem a marca (ex: 'Leite Condensado'); brand deve conter a marca corrigida se falada (ex: 'Italak' -> 'Italac', 'Moça').",
     "- Exemplo: 'lata de leite condensado Italak três unidades quatro e cinquenta cada unidade' -> name: 'Leite Condensado', canonicalName: 'Leite Condensado', canonicalKey: 'leite-condensado', brand: 'Italac', quantity: 3, unit: 'un', unitPrice: 4.5, totalPrice: 13.5.",
     "- Inclua a transcrição fiel em rawTranscript.",
+    "- Se o áudio contiver apenas ruído de fundo, silêncio, anúncios do mercado ou conversa sem mencionar nenhum produto de supermercado, NÃO invente um item: retorne apenas { \"noItem\": true }.",
     catalogSection,
   ].join("\n");
 }
 
 /**
- * Calls Gemini 2.5 Flash on the server to extract structured grocery item fields
+ * Calls Gemini on the server to extract structured grocery item fields
  * from an audio recording and/or PT-BR transcript.
  */
 export async function extractItemWithGemini(
@@ -72,7 +73,7 @@ export async function extractItemWithGemini(
     });
   } else {
     parts.push({
-      text: "Transcreva o áudio em pt-BR e extraia o item de supermercado no formato JSON especificado.",
+      text: "Transcreva o áudio em pt-BR e extraia o item de supermercado no formato JSON especificado. Se não houver produto mencionado (apenas ruído, silêncio ou conversa aleatória), retorne { \"noItem\": true }.",
     });
   }
 
@@ -87,9 +88,10 @@ export async function extractItemWithGemini(
       responseSchema: {
         type: Type.OBJECT,
         properties: {
-          name: { type: Type.STRING },
-          canonicalName: { type: Type.STRING },
-          canonicalKey: { type: Type.STRING },
+          noItem: { type: Type.BOOLEAN },
+          name: { type: Type.STRING, nullable: true },
+          canonicalName: { type: Type.STRING, nullable: true },
+          canonicalKey: { type: Type.STRING, nullable: true },
           brand: { type: Type.STRING, nullable: true },
           quantity: { type: Type.NUMBER },
           unit: {
@@ -98,16 +100,9 @@ export async function extractItemWithGemini(
           },
           unitPrice: { type: Type.NUMBER },
           totalPrice: { type: Type.NUMBER },
-          rawTranscript: { type: Type.STRING },
-          confidence: { type: Type.NUMBER },
+          rawTranscript: { type: Type.STRING, nullable: true },
+          confidence: { type: Type.NUMBER, nullable: true },
         },
-        required: [
-          "name",
-          "quantity",
-          "unit",
-          "unitPrice",
-          "totalPrice",
-        ],
       },
     },
   });

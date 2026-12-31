@@ -28,8 +28,18 @@ const UNIT_OPTIONS: { value: UnitType; label: string }[] = [
 ];
 
 function parseDecimalInput(raw: string): number {
-  const normalized = raw.trim().replace(",", ".");
-  if (!normalized) return 0;
+  const trimmed = raw.trim();
+  if (!trimmed) return 0;
+
+  let normalized: string;
+  if (trimmed.includes(".") && trimmed.includes(",")) {
+    normalized = trimmed.replace(/\./g, "").replace(",", ".");
+  } else if (/^[1-9]\d{0,2}(\.\d{3})+$/.test(trimmed)) {
+    normalized = trimmed.replace(/\./g, "");
+  } else {
+    normalized = trimmed.replace(",", ".");
+  }
+
   const parsed = Number.parseFloat(normalized);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
 }
@@ -92,6 +102,17 @@ export function ItemEditorSheet({
       setDeleting(false);
     }
   }, [item]);
+
+  useEffect(() => {
+    if (!item) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [item, onClose]);
 
   const suggestions = useMemo(() => {
     const query = name.trim().toLowerCase();
@@ -240,7 +261,7 @@ export function ItemEditorSheet({
         name: trimmedName,
         canonicalKey,
         canonicalName,
-        brand: brand.trim() || undefined,
+        brand: brand.trim(),
         quantity: qty,
         unit,
         unitPrice: finalUnitPrice,

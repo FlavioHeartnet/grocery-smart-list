@@ -1,5 +1,7 @@
 import type { NormalizedUnit, UnitType } from "@/types/grocery";
 
+export const BRAZIL_TIMEZONE = "America/Sao_Paulo";
+
 const brlFormatter = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
@@ -9,7 +11,14 @@ const dateBRFormatter = new Intl.DateTimeFormat("pt-BR", {
   day: "2-digit",
   month: "2-digit",
   year: "numeric",
-  timeZone: "UTC",
+  timeZone: BRAZIL_TIMEZONE,
+});
+
+const brazilDateKeyFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: BRAZIL_TIMEZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
 });
 
 /**
@@ -80,7 +89,25 @@ export function formatBRL(value: number): string {
 }
 
 /**
- * Formats an ISO date or YYYY-MM-DD string as dd/mm/yyyy in pt-BR.
+ * Extracts a YYYY-MM-DD calendar date key in Brazil timezone (America/Sao_Paulo).
+ * Date-only YYYY-MM-DD strings are returned verbatim (timezone-neutral).
+ */
+export function extractBrazilDateKey(isoOrDate: string): string {
+  const trimmed = isoOrDate.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return trimmed;
+  }
+
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) {
+    return trimmed;
+  }
+
+  return brazilDateKeyFormatter.format(parsed);
+}
+
+/**
+ * Formats an ISO date or YYYY-MM-DD string as dd/mm/yyyy in pt-BR (America/Sao_Paulo).
  */
 export function formatDateBR(isoDate: string): string {
   const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());

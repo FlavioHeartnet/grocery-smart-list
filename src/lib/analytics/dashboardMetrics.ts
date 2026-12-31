@@ -1,4 +1,4 @@
-import { formatDateBR } from "@/lib/normalization";
+import { extractBrazilDateKey, formatDateBR } from "@/lib/normalization";
 import type {
   NormalizedUnit,
   PriceHistoryEntry,
@@ -47,16 +47,7 @@ function roundCurrency(value: number): number {
 }
 
 function extractDateKey(isoDate: string): string {
-  const trimmed = isoDate.trim();
-  const isoPrefix = /^(\d{4}-\d{2}-\d{2})/.exec(trimmed);
-  if (isoPrefix) {
-    return isoPrefix[1];
-  }
-  const parsed = new Date(trimmed);
-  if (Number.isNaN(parsed.getTime())) {
-    return trimmed;
-  }
-  return parsed.toISOString().slice(0, 10);
+  return extractBrazilDateKey(isoDate);
 }
 
 /**
@@ -78,7 +69,9 @@ export function computeSummaryKpis(
     };
   }
 
-  const currentYearMonth = referenceDate.toISOString().slice(0, 7);
+  const currentYearMonth = extractBrazilDateKey(
+    referenceDate.toISOString()
+  ).slice(0, 7);
   let totalRaw = 0;
   let currentMonthRaw = 0;
 
@@ -208,8 +201,14 @@ export function buildPriceEvolutionSeries(
   entries: PriceHistoryEntry[],
   brandFilter?: string
 ): PriceEvolutionSeries {
+  const pricedEntries = entries.filter(
+    (entry) =>
+      Number.isFinite(entry.normalizedUnitPrice) &&
+      entry.normalizedUnitPrice > 0
+  );
+
   const brandMap = new Map<string, string>();
-  for (const entry of entries) {
+  for (const entry of pricedEntries) {
     const trimmedBrand = entry.brand?.trim();
     if (trimmedBrand) {
       const key = trimmedBrand.toLowerCase();
@@ -227,10 +226,10 @@ export function buildPriceEvolutionSeries(
     Boolean(normalizedFilter) && normalizedFilter !== "all";
 
   const filtered = shouldFilterBrand
-    ? entries.filter(
+    ? pricedEntries.filter(
         (entry) => entry.brand?.trim().toLowerCase() === normalizedFilter
       )
-    : entries;
+    : pricedEntries;
 
   const sorted = [...filtered].sort((a, b) => a.date.localeCompare(b.date));
 

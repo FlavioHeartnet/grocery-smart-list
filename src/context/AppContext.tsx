@@ -6,14 +6,17 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
+  getRedirectResult,
   onAuthStateChanged,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut as firebaseSignOut,
   updateProfile,
   type User as FirebaseUser,
@@ -107,6 +110,22 @@ function formatAuthError(error: unknown): string {
   }
 }
 
+function isIosStandalonePwa(): boolean {
+  if (typeof window === "undefined" || typeof navigator === "undefined") {
+    return false;
+  }
+  const ua = navigator.userAgent || "";
+  const isIos =
+    /iPad|iPhone|iPod/i.test(ua) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const navWithStandalone = navigator as Navigator & { standalone?: boolean };
+  const isStandalone =
+    navWithStandalone.standalone === true ||
+    (typeof window.matchMedia === "function" &&
+      window.matchMedia("(display-mode: standalone)").matches);
+  return isIos && isStandalone;
+}
+
 export interface AppProviderProps {
   children: React.ReactNode;
   repositoryOverride?: GroceryRepository;
@@ -130,6 +149,7 @@ export function AppProvider({
   const [isDemoMode, setIsDemoMode] = useState<boolean>(() => !firebaseReady);
   const [isAuthReady, setIsAuthReady] = useState<boolean>(() => !firebaseReady);
   const [authError, setAuthError] = useState<string | null>(null);
+  const signingUpRef = useRef<boolean>(false);
 
   const [household, setHousehold] = useState<Household | null>(null);
   const [activeHouseholdId, setActiveHouseholdId] = useState<string | null>(
@@ -181,7 +201,17 @@ export function AppProvider({
       return;
     }
 
+    let cancelled = false;
+    getRedirectResult(auth).catch((error) => {
+      if (!cancelled) {
+        setAuthError(formatAuthError(error));
+      }
+    });
+
     const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
+      if (signingUpRef.current) {
+        return;
+      }
       if (fbUser) {
         setUser(mapFirebaseUser(fbUser));
       } else {
@@ -194,7 +224,10 @@ export function AppProvider({
       setIsAuthReady(true);
     });
 
-    return () => unsubscribe();
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, [firebaseReady, isDemoMode]);
 
   // Ensure the active user has a household whenever user or repository changes
@@ -280,7 +313,28 @@ export function AppProvider({
     try {
       setIsDemoMode(false);
       const provider = new GoogleAuthProvider();
-      await signInWithPopup(auth, provider);
+      if (isIosStandalonePwa()) {
+        await signInWithRedirect(auth, provider);
+        return;
+      }
+      try {
+        await signInWithPopup(auth, provider);
+      } catch (popupError) {
+        const code =
+          typeof popupError === "object" &&
+          popupError !== null &&
+          "code" in popupError
+            ? String((popupError as { code?: unknown }).code)
+            : "";
+        if (
+          code === "auth/popup-blocked" ||
+          code === "auth/operation-not-supported-in-this-environment"
+        ) {
+          await signInWithRedirect(auth, provider);
+          return;
+        }
+        throw popupError;
+      }
     } catch (error) {
       setAuthError(formatAuthError(error));
       throw error;
@@ -314,6 +368,7 @@ export function AppProvider({
         setAuthError("Firebase não está configurado neste ambiente.");
         return;
       }
+      signingUpRef.current = true;
       try {
         setIsDemoMode(false);
         const credential = await createUserWithEmailAndPassword(
@@ -324,11 +379,15 @@ export function AppProvider({
         const trimmedName = displayName?.trim();
         if (trimmedName) {
           await updateProfile(credential.user, { displayName: trimmedName });
-          setUser(mapFirebaseUser(credential.user));
         }
+        const mapped = mapFirebaseUser(credential.user);
+        setUser(trimmedName ? { ...mapped, displayName: trimmedName } : mapped);
+        setIsAuthReady(true);
       } catch (error) {
         setAuthError(formatAuthError(error));
         throw error;
+      } finally {
+        signingUpRef.current = false;
       }
     },
     []

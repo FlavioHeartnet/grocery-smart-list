@@ -125,4 +125,195 @@ describe("useVoiceCapture continuous mode", () => {
     });
     expect(result.current.status).toBe("idle");
   });
+
+  it("pre-creates AudioContext before getUserMedia and flushes audio on stopVoice when AudioContext stays suspended (iOS Safari C2)", async () => {
+    const callOrder: string[] = [];
+    const resumeMock = vi.fn(() => {
+      callOrder.push("audioContext.resume");
+      return Promise.resolve();
+    });
+    const closeMock = vi.fn(() => Promise.resolve());
+
+    class MockSuspendedAudioContext {
+      state: AudioContextState = "suspended";
+      constructor() {
+        callOrder.push("audioContext.new");
+      }
+      resume = resumeMock;
+      close = closeMock;
+      createMediaStreamSource = vi.fn(() => ({ connect: vi.fn() }));
+      createAnalyser = vi.fn(() => ({
+        fftSize: 1024,
+        getByteTimeDomainData: vi.fn((arr: Uint8Array) => arr.fill(128)),
+      }));
+    }
+
+    let recorderInstance: {
+      state: string;
+      mimeType: string;
+      ondataavailable: ((e: { data: Blob }) => void) | null;
+      onstop: (() => void) | null;
+      onerror: (() => void) | null;
+      start: () => void;
+      stop: () => void;
+    } | null = null;
+
+    class MockMediaRecorder {
+      static isTypeSupported = vi.fn(() => true);
+      state = "inactive";
+      mimeType = "audio/webm";
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      start = vi.fn(() => {
+        this.state = "recording";
+      });
+      stop = vi.fn(() => {
+        this.state = "inactive";
+        this.ondataavailable?.({
+          data: new Blob(["recorded-bytes"], { type: "audio/webm" }),
+        });
+        this.onstop?.();
+      });
+      constructor() {
+        recorderInstance = this;
+      }
+    }
+
+    const originalAudioCtx = (window as unknown as { AudioContext?: unknown })
+      .AudioContext;
+    const originalMediaRecorder = globalThis.MediaRecorder;
+    const originalMediaDevices = navigator.mediaDevices;
+    const originalFetch = globalThis.fetch;
+
+    try {
+      (window as unknown as { AudioContext?: unknown }).AudioContext =
+        MockSuspendedAudioContext;
+      (globalThis as unknown as { MediaRecorder: unknown }).MediaRecorder =
+        MockMediaRecorder;
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: {
+          getUserMedia: vi.fn(async () => {
+            callOrder.push("getUserMedia");
+            return { getTracks: () => [{ stop: vi.fn() }] };
+          }),
+        },
+      });
+
+      const fetchMock = vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ item: null, noItem: true, source: "gemini" }),
+      }));
+      (globalThis as unknown as { fetch: unknown }).fetch = fetchMock;
+
+      const onItemParsed = vi.fn();
+      const { result } = renderHook(() =>
+        useVoiceCapture({
+          isOnline: true,
+          onItemParsed,
+        })
+      );
+
+      await act(async () => {
+        await result.current.startVoice();
+      });
+
+      expect(callOrder.slice(0, 3)).toEqual([
+        "audioContext.new",
+        "audioContext.resume",
+        "getUserMedia",
+      ]);
+      expect(recorderInstance).not.toBeNull();
+
+      // Stop voice while AudioContext remained suspended -> must still flush & upload!
+      await act(async () => {
+        result.current.stopVoice();
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      // Because server returned { item: null, noItem: true }, no item is added and no error is shown
+      expect(onItemParsed).not.toHaveBeenCalled();
+      expect(result.current.errorMessage).toBeNull();
+    } finally {
+      (window as unknown as { AudioContext?: unknown }).AudioContext =
+        originalAudioCtx;
+      (globalThis as unknown as { MediaRecorder: unknown }).MediaRecorder =
+        originalMediaRecorder;
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: originalMediaDevices,
+      });
+      (globalThis as unknown as { fetch: unknown }).fetch = originalFetch;
+    }
+  });
+
+  it("caps consecutive fast SpeechRecognition restarts to prevent infinite loops (I10)", async () => {
+    vi.useFakeTimers();
+    let instance: MockSpeechRecognitionInstance | null = null;
+    let startCount = 0;
+
+    class MockFastEndingSpeechRecognition
+      implements MockSpeechRecognitionInstance
+    {
+      lang = "";
+      continuous = false;
+      interimResults = false;
+      maxAlternatives = 1;
+      onresult: ((event: unknown) => void) | null = null;
+      onerror: ((event: unknown) => void) | null = null;
+      onend: (() => void) | null = null;
+      start = vi.fn(() => {
+        startCount += 1;
+      });
+      stop = vi.fn();
+      abort = vi.fn();
+
+      constructor() {
+        // eslint-disable-next-line @typescript-eslint/no-this-alias
+        instance = this;
+      }
+    }
+
+    (window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition =
+      MockFastEndingSpeechRecognition;
+
+    try {
+      const { result } = renderHook(() =>
+        useVoiceCapture({
+          isOnline: false,
+          onItemParsed: vi.fn(),
+        })
+      );
+
+      await act(async () => {
+        await result.current.startVoice();
+      });
+
+      expect(startCount).toBe(1);
+
+      // Simulate 5 immediate onend events (<500ms)
+      for (let i = 0; i < 5; i++) {
+        act(() => {
+          instance?.onend?.();
+        });
+        act(() => {
+          vi.advanceTimersByTime(150);
+        });
+      }
+
+      // Should have stopped restarting and transitioned to error
+      expect(result.current.status).toBe("error");
+      expect(result.current.errorMessage).toContain("interrompido");
+      const countAfterCap = startCount;
+
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(startCount).toBe(countAfterCap);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

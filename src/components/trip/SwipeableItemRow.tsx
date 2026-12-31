@@ -29,6 +29,7 @@ export function SwipeableItemRow({
   children,
 }: SwipeableItemRowProps) {
   const [dragOffset, setDragOffset] = useState<number | null>(null);
+  const dragOffsetRef = useRef<number | null>(null);
   const startXRef = useRef<number>(0);
   const startYRef = useRef<number>(0);
   const startOffsetRef = useRef<number>(0);
@@ -43,6 +44,7 @@ export function SwipeableItemRow({
     startXRef.current = clientX;
     startYRef.current = clientY;
     startOffsetRef.current = isOpen ? -DELETE_ACTION_WIDTH : 0;
+    dragOffsetRef.current = null;
     directionLockRef.current = "none";
     didDragRef.current = false;
   };
@@ -70,16 +72,20 @@ export function SwipeableItemRow({
     didDragRef.current = true;
     const rawNext = startOffsetRef.current + dx;
     const clamped = Math.max(-DELETE_ACTION_WIDTH, Math.min(0, rawNext));
+    dragOffsetRef.current = clamped;
     setDragOffset(clamped);
   };
 
   const endGesture = () => {
     if (directionLockRef.current === "horizontal") {
       const finalOffset =
-        dragOffset !== null ? dragOffset : startOffsetRef.current;
+        dragOffsetRef.current !== null
+          ? dragOffsetRef.current
+          : startOffsetRef.current;
       const shouldOpen = finalOffset <= -OPEN_THRESHOLD;
       onOpenChange(shouldOpen);
     }
+    dragOffsetRef.current = null;
     setDragOffset(null);
     directionLockRef.current = "none";
     isPointerDownRef.current = false;
@@ -140,6 +146,8 @@ export function SwipeableItemRow({
       >
         <button
           type="button"
+          tabIndex={isOpen ? 0 : -1}
+          aria-hidden={!isOpen}
           onClick={() => {
             onOpenChange(false);
             onDelete();

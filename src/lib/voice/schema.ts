@@ -50,14 +50,15 @@ export const voiceParseResponseSchema = z.object({
 export type VoiceParseResponse = z.infer<typeof voiceParseResponseSchema>;
 
 export const geminiRawExtractionSchema = z.object({
-  name: z.string().min(1),
+  noItem: z.boolean().optional(),
+  name: z.string().nullable().optional(),
   canonicalName: z.string().nullable().optional(),
   canonicalKey: z.string().nullable().optional(),
   brand: z.string().nullable().optional(),
-  quantity: z.number().finite().positive().default(1),
-  unit: unitTypeSchema.default("un"),
-  unitPrice: z.number().finite().nonnegative().default(0),
-  totalPrice: z.number().finite().nonnegative().default(0),
+  quantity: z.number().finite().nonnegative().optional(),
+  unit: unitTypeSchema.optional(),
+  unitPrice: z.number().finite().nonnegative().optional(),
+  totalPrice: z.number().finite().nonnegative().optional(),
   rawTranscript: z.string().nullable().optional(),
   confidence: z.number().finite().min(0).max(1).nullable().optional(),
 });

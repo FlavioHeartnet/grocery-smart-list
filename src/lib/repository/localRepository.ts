@@ -43,8 +43,18 @@ interface LocalDbState {
 const DEFAULT_STORAGE_KEY = "grocery-smart-list:local-db:v1";
 const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
+const MAX_NAME_LEN = 200;
+const MAX_CANONICAL_NAME_LEN = 200;
+const MAX_BRAND_LEN = 100;
+const MAX_RAW_TRANSCRIPT_LEN = 500;
+const MAX_SUPERMARKET_NAME_LEN = 120;
+
 function roundCurrency(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+function clampStr(s: string, maxLen: number): string {
+  return s.length > maxLen ? s.slice(0, maxLen) : s;
 }
 
 function generateId(prefix: string): string {
@@ -446,12 +456,13 @@ export function createLocalRepository(
       const data = getHouseholdData(state, householdId);
       const now = new Date().toISOString();
       const tripId = generateId("trip");
+      const supermarketName = input.supermarketName
+        ? clampStr(input.supermarketName.trim(), MAX_SUPERMARKET_NAME_LEN)
+        : "";
 
       const trip: ShoppingTrip = {
         id: tripId,
-        ...(input.supermarketName?.trim()
-          ? { supermarketName: input.supermarketName.trim() }
-          : {}),
+        ...(supermarketName ? { supermarketName } : {}),
         status: "active",
         startedAt: now,
         totalAmount: 0,
@@ -488,7 +499,10 @@ export function createLocalRepository(
       };
 
       if (updates.supermarketName !== undefined) {
-        const trimmed = updates.supermarketName.trim();
+        const trimmed = clampStr(
+          updates.supermarketName.trim(),
+          MAX_SUPERMARKET_NAME_LEN
+        );
         if (trimmed) {
           updated.supermarketName = trimmed;
         } else {
@@ -560,10 +574,21 @@ export function createLocalRepository(
 
       const now = new Date().toISOString();
       const itemId = input.id ?? generateId("item");
-      const trimmedName = input.name.trim();
-      const canonicalName = (input.canonicalName ?? trimmedName).trim();
-      const canonicalKey =
-        input.canonicalKey?.trim() || slugifyCanonicalKey(canonicalName);
+      const trimmedName = clampStr(input.name.trim(), MAX_NAME_LEN);
+      const canonicalName = clampStr(
+        (input.canonicalName ?? trimmedName).trim(),
+        MAX_CANONICAL_NAME_LEN
+      );
+      const canonicalKey = clampStr(
+        input.canonicalKey?.trim() || slugifyCanonicalKey(canonicalName) || "item",
+        MAX_CANONICAL_NAME_LEN
+      );
+      const trimmedBrand = input.brand
+        ? clampStr(input.brand.trim(), MAX_BRAND_LEN)
+        : "";
+      const clampedTranscript = input.rawTranscript
+        ? clampStr(input.rawTranscript, MAX_RAW_TRANSCRIPT_LEN)
+        : "";
 
       const prices = resolveItemPrices(
         input.quantity,
@@ -577,7 +602,7 @@ export function createLocalRepository(
         name: trimmedName,
         canonicalKey,
         canonicalName,
-        ...(input.brand?.trim() ? { brand: input.brand.trim() } : {}),
+        ...(trimmedBrand ? { brand: trimmedBrand } : {}),
         quantity: prices.quantity,
         unit: input.unit,
         unitPrice: prices.unitPrice,
@@ -586,7 +611,7 @@ export function createLocalRepository(
         normalizedUnit: input.normalizedUnit ?? prices.normalizedUnit,
         totalPrice: prices.totalPrice,
         inputMethod: input.inputMethod,
-        ...(input.rawTranscript ? { rawTranscript: input.rawTranscript } : {}),
+        ...(clampedTranscript ? { rawTranscript: clampedTranscript } : {}),
         createdBy: input.createdBy,
         createdAt: now,
         updatedAt: now,
@@ -637,20 +662,30 @@ export function createLocalRepository(
 
       const now = new Date().toISOString();
       const nextName =
-        updates.name !== undefined ? updates.name.trim() : existing.name;
+        updates.name !== undefined
+          ? clampStr(updates.name.trim(), MAX_NAME_LEN)
+          : existing.name;
       const nextCanonicalName =
         updates.canonicalName !== undefined
-          ? updates.canonicalName.trim()
+          ? clampStr(updates.canonicalName.trim(), MAX_CANONICAL_NAME_LEN)
           : updates.name !== undefined && existing.canonicalName === existing.name
-            ? nextName
+            ? clampStr(nextName, MAX_CANONICAL_NAME_LEN)
             : existing.canonicalName;
       const nextCanonicalKey =
         updates.canonicalKey !== undefined
-          ? updates.canonicalKey.trim()
+          ? clampStr(
+              updates.canonicalKey.trim() ||
+                slugifyCanonicalKey(nextCanonicalName) ||
+                "item",
+              MAX_CANONICAL_NAME_LEN
+            )
           : updates.canonicalName !== undefined ||
               (updates.name !== undefined &&
                 existing.canonicalName === existing.name)
-            ? slugifyCanonicalKey(nextCanonicalName)
+            ? clampStr(
+                slugifyCanonicalKey(nextCanonicalName) || "item",
+                MAX_CANONICAL_NAME_LEN
+              )
             : existing.canonicalKey;
 
       const rawQuantity = updates.quantity ?? existing.quantity;
@@ -694,7 +729,7 @@ export function createLocalRepository(
       };
 
       if (updates.brand !== undefined) {
-        const trimmedBrand = updates.brand.trim();
+        const trimmedBrand = clampStr(updates.brand.trim(), MAX_BRAND_LEN);
         if (trimmedBrand) {
           updatedItem.brand = trimmedBrand;
         } else {
