@@ -65,11 +65,13 @@ export function recomputeProductSummary(
   }
 
   const sorted = [...entries].sort((a, b) => {
-    const dateDiff = a.date.localeCompare(b.date);
-    if (dateDiff !== 0) {
-      return dateDiff;
+    if (a.date !== b.date) {
+      return a.date < b.date ? -1 : 1;
     }
-    return a.id.localeCompare(b.id);
+    if (a.id !== b.id) {
+      return a.id < b.id ? -1 : 1;
+    }
+    return 0;
   });
 
   const positivePrices = sorted

@@ -318,4 +318,40 @@ describe("localRepository", () => {
     unsubTrips();
     unsubProducts();
   });
+
+  it("clamps non-positive quantity to 1 on addItem and updateItem", async () => {
+    const household = await repo.ensureUserHousehold(userA);
+    const trip = await repo.createTrip(household.id, {
+      supermarketName: "Carrefour",
+      createdBy: userA.uid,
+    });
+
+    const addedZero = await repo.addItem(household.id, trip.id, {
+      name: "Detergente Ypê",
+      quantity: 0,
+      unit: "un",
+      unitPrice: 2.5,
+      inputMethod: "manual",
+      createdBy: userA.uid,
+    });
+
+    expect(addedZero.quantity).toBe(1);
+    expect(addedZero.totalPrice).toBe(2.5);
+    expect(addedZero.normalizedUnitPrice).toBe(2.5);
+
+    const updatedNegative = await repo.updateItem(
+      household.id,
+      trip.id,
+      addedZero.id,
+      {
+        quantity: -3,
+        unitPrice: 3.0,
+      }
+    );
+
+    expect(updatedNegative.quantity).toBe(1);
+    expect(updatedNegative.totalPrice).toBe(3.0);
+    expect(updatedNegative.normalizedUnitPrice).toBe(3.0);
+  });
 });
+

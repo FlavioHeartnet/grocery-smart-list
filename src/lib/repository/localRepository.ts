@@ -82,6 +82,7 @@ function resolveItemPrices(
   unitPrice: number,
   totalPrice?: number
 ): {
+  quantity: number;
   unitPrice: number;
   totalPrice: number;
   normalizedUnitPrice: number;
@@ -110,6 +111,7 @@ function resolveItemPrices(
   );
 
   return {
+    quantity: safeQuantity,
     unitPrice: resolvedUnitPrice,
     totalPrice: resolvedTotal,
     normalizedUnitPrice,
@@ -576,7 +578,7 @@ export function createLocalRepository(
         canonicalKey,
         canonicalName,
         ...(input.brand?.trim() ? { brand: input.brand.trim() } : {}),
-        quantity: input.quantity,
+        quantity: prices.quantity,
         unit: input.unit,
         unitPrice: prices.unitPrice,
         normalizedUnitPrice:
@@ -651,7 +653,9 @@ export function createLocalRepository(
             ? slugifyCanonicalKey(nextCanonicalName)
             : existing.canonicalKey;
 
-      const nextQuantity = updates.quantity ?? existing.quantity;
+      const rawQuantity = updates.quantity ?? existing.quantity;
+      const nextQuantity =
+        Number.isFinite(rawQuantity) && rawQuantity > 0 ? rawQuantity : 1;
       const nextUnit = updates.unit ?? existing.unit;
 
       let nextUnitPrice = updates.unitPrice ?? existing.unitPrice;
@@ -679,7 +683,7 @@ export function createLocalRepository(
         name: nextName,
         canonicalKey: nextCanonicalKey,
         canonicalName: nextCanonicalName,
-        quantity: nextQuantity,
+        quantity: prices.quantity,
         unit: nextUnit,
         unitPrice: prices.unitPrice,
         totalPrice: prices.totalPrice,
