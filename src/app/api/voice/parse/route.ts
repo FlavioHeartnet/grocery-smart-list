@@ -193,7 +193,11 @@ export async function POST(req: Request): Promise<Response> {
 
     const item = finalizeGeminiItem(rawExtraction, transcript, existingProducts);
     return NextResponse.json({ item, source: "gemini" }, { status: 200 });
-  } catch {
+  } catch (err) {
+    console.error(
+      "[voice/parse] Gemini extraction failed, falling back:",
+      err instanceof Error ? err.message : String(err)
+    );
     if (transcript) {
       const item = parsePortugueseUtterance(transcript, existingProducts);
       return NextResponse.json({ item, source: "local" }, { status: 200 });

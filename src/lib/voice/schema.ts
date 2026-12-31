@@ -51,15 +51,15 @@ export type VoiceParseResponse = z.infer<typeof voiceParseResponseSchema>;
 
 export const geminiRawExtractionSchema = z.object({
   name: z.string().min(1),
-  canonicalName: z.string().min(1).optional(),
-  canonicalKey: z.string().min(1).optional(),
+  canonicalName: z.string().nullable().optional(),
+  canonicalKey: z.string().nullable().optional(),
   brand: z.string().nullable().optional(),
   quantity: z.number().finite().positive().default(1),
   unit: unitTypeSchema.default("un"),
   unitPrice: z.number().finite().nonnegative().default(0),
   totalPrice: z.number().finite().nonnegative().default(0),
-  rawTranscript: z.string().optional(),
-  confidence: z.number().finite().min(0).max(1).optional(),
+  rawTranscript: z.string().nullable().optional(),
+  confidence: z.number().finite().min(0).max(1).nullable().optional(),
 });
 
 export type GeminiRawExtraction = z.infer<typeof geminiRawExtractionSchema>;
