@@ -168,17 +168,20 @@ function DashboardContent() {
   return (
     <div className="space-y-4">
       {/* KPI Cards */}
-      <section aria-label="Resumo financeiro" className="grid grid-cols-3 gap-2.5">
-        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs">
+      <section
+        aria-label="Resumo financeiro"
+        className="grid grid-cols-2 gap-2.5 sm:grid-cols-3"
+      >
+        <div className="col-span-2 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs sm:col-span-1">
           <div className="flex items-center gap-1.5 text-slate-500">
             <Wallet className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
             <span className="text-[11px] font-semibold">Total gasto</span>
           </div>
-          <p className="mt-1.5 truncate text-base font-bold text-slate-900">
+          <p className="mt-1.5 text-xl font-bold tabular-nums text-slate-900 sm:text-base">
             {formatBRL(kpis.totalSpent)}
           </p>
           {kpis.currentMonthSpent > 0 && (
-            <p className="mt-0.5 truncate text-[10px] font-medium text-emerald-700">
+            <p className="mt-0.5 text-xs font-medium tabular-nums text-emerald-700 sm:text-[10px]">
               Mês: {formatBRL(kpis.currentMonthSpent)}
             </p>
           )}
