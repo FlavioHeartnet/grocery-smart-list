@@ -8,28 +8,43 @@ import {
   type Firestore,
 } from "firebase/firestore";
 
+import {
+  getFirebaseConfigFromEnv,
+  type FirebaseClientConfig,
+} from "./config";
+
+let runtimeConfig: FirebaseClientConfig | null = null;
 let cachedApp: FirebaseApp | null = null;
 let cachedAuth: Auth | null = null;
 let cachedDb: Firestore | null = null;
 
-function readEnv(value: string | undefined): string {
-  return value?.trim() ?? "";
+/**
+ * Injects Firebase Web SDK configuration resolved on the server (from prefix-free
+ * `FIREBASE_*` env vars) into the browser runtime.
+ */
+export function configureFirebaseClient(
+  config: FirebaseClientConfig | null
+): void {
+  runtimeConfig = config;
+}
+
+function resolveFirebaseConfig(): FirebaseClientConfig | null {
+  return runtimeConfig ?? getFirebaseConfigFromEnv();
 }
 
 /**
- * Returns true when the minimum required public Firebase config env vars are set.
+ * Returns true when the minimum required Firebase config values are available.
  */
 export function isFirebaseConfigured(): boolean {
-  const apiKey = readEnv(process.env.NEXT_PUBLIC_FIREBASE_API_KEY);
-  const projectId = readEnv(process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID);
-  return Boolean(apiKey && projectId);
+  return Boolean(resolveFirebaseConfig());
 }
 
 /**
  * Lazily initializes and returns the singleton FirebaseApp, or null if not configured.
  */
 export function getFirebaseApp(): FirebaseApp | null {
-  if (!isFirebaseConfigured()) {
+  const config = resolveFirebaseConfig();
+  if (!config) {
     return null;
   }
 
@@ -43,15 +58,7 @@ export function getFirebaseApp(): FirebaseApp | null {
     return cachedApp;
   }
 
-  cachedApp = initializeApp({
-    apiKey: readEnv(process.env.NEXT_PUBLIC_FIREBASE_API_KEY),
-    authDomain: readEnv(process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN) || undefined,
-    projectId: readEnv(process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID),
-    storageBucket: readEnv(process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET) || undefined,
-    messagingSenderId:
-      readEnv(process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID) || undefined,
-    appId: readEnv(process.env.NEXT_PUBLIC_FIREBASE_APP_ID) || undefined,
-  });
+  cachedApp = initializeApp(config);
 
   return cachedApp;
 }

@@ -18,7 +18,12 @@ import {
   updateProfile,
   type User as FirebaseUser,
 } from "firebase/auth";
-import { getFirebaseAuth, isFirebaseConfigured } from "@/lib/firebase/client";
+import {
+  configureFirebaseClient,
+  getFirebaseAuth,
+  isFirebaseConfigured,
+} from "@/lib/firebase/client";
+import type { FirebaseClientConfig } from "@/lib/firebase/config";
 import { firestoreRepository } from "@/lib/repository/firestoreRepository";
 import { localRepository } from "@/lib/repository/localRepository";
 import type { GroceryRepository } from "@/lib/repository/types";
@@ -105,12 +110,18 @@ function formatAuthError(error: unknown): string {
 export interface AppProviderProps {
   children: React.ReactNode;
   repositoryOverride?: GroceryRepository;
+  firebaseConfig?: FirebaseClientConfig | null;
 }
 
 export function AppProvider({
   children,
   repositoryOverride,
+  firebaseConfig,
 }: AppProviderProps) {
+  if (firebaseConfig !== undefined) {
+    configureFirebaseClient(firebaseConfig);
+  }
+
   const firebaseReady = isFirebaseConfigured();
 
   const [user, setUser] = useState<AppUser | null>(() =>

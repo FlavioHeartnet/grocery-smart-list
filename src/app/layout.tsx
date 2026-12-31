@@ -1,7 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import { ServiceWorkerRegister } from "@/components/pwa/ServiceWorkerRegister";
 import { AppProvider } from "@/context/AppContext";
+import { getFirebaseConfigFromEnv } from "@/lib/firebase/config";
 import "./globals.css";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Grocery Smart List",
@@ -31,11 +34,13 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const firebaseConfig = getFirebaseConfigFromEnv();
+
   return (
     <html lang="pt-BR">
       <body className="antialiased bg-slate-50 text-slate-900">
         <ServiceWorkerRegister />
-        <AppProvider>{children}</AppProvider>
+        <AppProvider firebaseConfig={firebaseConfig}>{children}</AppProvider>
       </body>
     </html>
   );
