@@ -73,7 +73,7 @@ describe("parsePortugueseUtterance", () => {
     expect(result.canonicalKey).toBe("cafe");
   });
 
-  it('parses "detergente Ypê" when no price is spoken', () => {
+  it('parses "detergente Ypê" when no price is spoken and extracts brand', () => {
     const result = parsePortugueseUtterance("detergente Ypê");
 
     expect(result.quantity).toBe(1);
@@ -81,8 +81,9 @@ describe("parsePortugueseUtterance", () => {
     expect(result.unitPrice).toBe(0);
     expect(result.totalPrice).toBe(0);
     expect(result.normalizedUnitPrice).toBe(0);
-    expect(result.name).toContain("Detergente Ypê");
-    expect(result.canonicalKey).toBe("detergente-ype");
+    expect(result.name).toBe("Detergente");
+    expect(result.brand).toBe("Ypê");
+    expect(result.canonicalKey).toBe("detergente");
   });
 
   it('parses grams and normalizes to R$/kg ("500g de carne moída 19,50")', () => {
@@ -130,8 +131,51 @@ describe("parsePortugueseUtterance", () => {
     expect(result.quantity).toBe(2);
     expect(result.unitPrice).toBe(6.5);
     expect(result.totalPrice).toBe(13);
-    expect(result.name).toBe("Leites Condensados Moça");
+    expect(result.name).toBe("Leite Condensado");
     expect(result.brand).toBe("Moça");
     expect(result.canonicalKey).toBe("leite-condensado");
+  });
+
+  it('parses spoken price words, packaging prefix, and brand ("lata de leite condensado Italak três unidades quatro e cinquenta cada unidade")', () => {
+    const result = parsePortugueseUtterance(
+      "lata de leite condensado Italak três unidades quatro e cinquenta cada unidade"
+    );
+
+    expect(result.name).toBe("Leite Condensado");
+    expect(result.canonicalName).toBe("Leite Condensado");
+    expect(result.canonicalKey).toBe("leite-condensado");
+    expect(result.brand).toBe("Italac");
+    expect(result.quantity).toBe(3);
+    expect(result.unit).toBe("un");
+    expect(result.unitPrice).toBe(4.5);
+    expect(result.totalPrice).toBe(13.5);
+    expect(result.normalizedUnit).toBe("un");
+    expect(result.normalizedUnitPrice).toBe(4.5);
+  });
+
+  it('parses compound spoken reais ("pacote de arroz Camil vinte e oito reais")', () => {
+    const result = parsePortugueseUtterance(
+      "pacote de arroz Camil vinte e oito reais"
+    );
+
+    expect(result.name).toBe("Arroz");
+    expect(result.brand).toBe("Camil");
+    expect(result.quantity).toBe(1);
+    expect(result.unitPrice).toBe(28);
+    expect(result.totalPrice).toBe(28);
+  });
+
+  it('parses explicit "marca" keyword with compound spoken weight & price', () => {
+    const result = parsePortugueseUtterance(
+      "sabão em pó marca Omo dois quilos trinta e cinco reais"
+    );
+
+    expect(result.name).toBe("Sabão em Pó");
+    expect(result.brand).toBe("Omo");
+    expect(result.quantity).toBe(2);
+    expect(result.unit).toBe("kg");
+    expect(result.totalPrice).toBe(35);
+    expect(result.normalizedUnit).toBe("kg");
+    expect(result.normalizedUnitPrice).toBe(17.5);
   });
 });

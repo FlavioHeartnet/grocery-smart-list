@@ -165,9 +165,9 @@ describe("Active Shopping List Flow", () => {
     // Item appears with "Definir preço" badge
     const badge = await screen.findByText(/Definir preço/i);
     expect(badge).toBeInTheDocument();
-    expect(
-      within(screen.getByRole("list")).getByText(/Detergente Ypê/i)
-    ).toBeInTheDocument();
+    const list = screen.getByRole("list");
+    expect(within(list).getByText(/^Detergente$/i)).toBeInTheDocument();
+    expect(within(list).getByText(/^Ypê$/i)).toBeInTheDocument();
 
     // Tap the item row to open ItemEditorSheet
     fireEvent.click(badge);
