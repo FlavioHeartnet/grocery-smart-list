@@ -120,4 +120,18 @@ describe("parsePortugueseUtterance", () => {
     expect(result.normalizedUnitPrice).toBe(40);
     expect(result.canonicalKey).toBe("carne");
   });
+
+  it('preserves accented brand "Moça" intact in "2 leites condensados Moça 6 e 50 cada"', () => {
+    const result = parsePortugueseUtterance(
+      "2 leites condensados Moça 6 e 50 cada",
+      [{ canonicalKey: "leite-condensado", canonicalName: "Leite Condensado" }]
+    );
+
+    expect(result.quantity).toBe(2);
+    expect(result.unitPrice).toBe(6.5);
+    expect(result.totalPrice).toBe(13);
+    expect(result.name).toBe("Leites Condensados Moça");
+    expect(result.brand).toBe("Moça");
+    expect(result.canonicalKey).toBe("leite-condensado");
+  });
 });

@@ -89,7 +89,7 @@ function DashboardContent() {
     return () => {
       cancelled = true;
     };
-  }, [household, repository, selectedProductKey, trips.length]);
+  }, [household, repository, selectedProductKey, kpis.completedTripCount]);
 
   const handleSeedDemo = async () => {
     if (!household || !user || !repository.seedDemoData || seedingDemo) {

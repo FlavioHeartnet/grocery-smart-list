@@ -346,6 +346,8 @@ export function AppProvider({
   }, []);
 
   const switchHousehold = useCallback((nextHousehold: Household) => {
+    setTrips([]);
+    setProducts([]);
     setHousehold(nextHousehold);
     setActiveHouseholdId(nextHousehold.id);
   }, []);

@@ -169,16 +169,19 @@ function removeSpan(text: string, start: number, end: number): string {
     .trim();
 }
 
+const TOKEN_START = "(?:^|[\\s,.;:!?()\\-])";
+const TOKEN_END = "(?=$|[\\s,.;:!?()\\-])";
+
 const PRICE_SUFFIX =
   "(?:\\s*(cada(?:\\s+um(?:a)?)?|a\\s+unidade|por\\s+(?:quilo|kilo|kg|litro|l|unidade|pacote)|o\\s+(?:quilo|kilo|kg|litro|l)|no\\s+total|total|tudo))?";
 
 const UNIT_LOOKAHEAD =
-  "(?!\\s*(?:kg|kilos?|quilos?|g|gr|gramas?|ml|mililitros?|l|lts?|litros?|pcts?|pacotes?|un|und|unid|unidades?)\\b)";
+  `(?!\\s*(?:kg|kilos?|quilos?|g|gr|gramas?|ml|mililitros?|l|lts?|litros?|pcts?|pacotes?|un|und|unid|unidades?)${TOKEN_END})`;
 
 function extractPrice(input: string): ExtractedPrice {
   // Pattern 1: "6 e 50", "6 reais e 50 centavos", "por 6 e 50 cada"
   const spokenReaisCents = new RegExp(
-    `(?:\\b(por|a|de)\\s+)?(?:r\\$\\s*)?(\\d+)\\s*(?:reais?\\s+)?e\\s+(\\d{1,2})(?:\\s*centavos?)?${PRICE_SUFFIX}\\b`,
+    `(?:${TOKEN_START}(por|a|de)\\s+)?(?:r\\$\\s*)?(\\d+)\\s*(?:reais?\\s+)?e\\s+(\\d{1,2})(?:\\s*centavos?)?${PRICE_SUFFIX}${TOKEN_END}`,
     "i"
   );
   const m1 = spokenReaisCents.exec(input);
@@ -199,7 +202,7 @@ function extractPrice(input: string): ExtractedPrice {
 
   // Pattern 2: Decimal currency like "15,90", "R$ 5,50 cada", "por 19.50"
   const decimalPrice = new RegExp(
-    `(?:\\b(por|a)\\s+)?(?:r\\$\\s*)?(\\d+[.,]\\d{1,2})${UNIT_LOOKAHEAD}(?:\\s*reais?)?${PRICE_SUFFIX}`,
+    `(?:${TOKEN_START}(por|a)\\s+)?(?:r\\$\\s*)?(\\d+[.,]\\d{1,2})${UNIT_LOOKAHEAD}(?:\\s*reais?)?${PRICE_SUFFIX}${TOKEN_END}`,
     "i"
   );
   const m2 = decimalPrice.exec(input);
@@ -214,7 +217,7 @@ function extractPrice(input: string): ExtractedPrice {
 
   // Pattern 3: Integer with explicit "reais" / "real" (e.g. "28 reais", "por 18 reais")
   const integerReais = new RegExp(
-    `(?:\\b(por|a)\\s+)?(?:r\\$\\s*)?(\\d+)\\s*(?:reais|real)${PRICE_SUFFIX}`,
+    `(?:${TOKEN_START}(por|a)\\s+)?(?:r\\$\\s*)?(\\d+)\\s*(?:reais|real)${PRICE_SUFFIX}${TOKEN_END}`,
     "i"
   );
   const m3 = integerReais.exec(input);
@@ -229,7 +232,7 @@ function extractPrice(input: string): ExtractedPrice {
 
   // Pattern 4: Integer preceded by "por"/"R$" or followed by "cada"
   const cuedInteger = new RegExp(
-    `(?:\\b(por|a)\\s+(?:r\\$\\s*)?(\\d+)${UNIT_LOOKAHEAD}${PRICE_SUFFIX}|(?:r\\$\\s*)(\\d+)${UNIT_LOOKAHEAD}${PRICE_SUFFIX}|\\b(\\d+)${UNIT_LOOKAHEAD}\\s+(cada(?:\\s+um(?:a)?)?|a\\s+unidade))`,
+    `(?:${TOKEN_START}(por|a)\\s+(?:r\\$\\s*)?(\\d+)${UNIT_LOOKAHEAD}${PRICE_SUFFIX}${TOKEN_END}|(?:r\\$\\s*)(\\d+)${UNIT_LOOKAHEAD}${PRICE_SUFFIX}${TOKEN_END}|${TOKEN_START}(\\d+)${UNIT_LOOKAHEAD}\\s+(cada(?:\\s+um(?:a)?)?|a\\s+unidade)${TOKEN_END})`,
     "i"
   );
   const m4 = cuedInteger.exec(input);
@@ -256,7 +259,7 @@ function extractQuantityAndUnit(input: string): ExtractedQuantity {
 
   // First look for explicit <quantity> <unit> (e.g., "5 quilos", "meio quilo de", "500g de", "3 pacotes de")
   const qtyWithUnitRegex = new RegExp(
-    `(?:^|\\s)${numberPart}\\s*${unitPart}\\b(?:\\s+de\\b)?`,
+    `${TOKEN_START}${numberPart}\\s*${unitPart}${TOKEN_END}(?:\\s+de${TOKEN_END})?`,
     "i"
   );
   const unitMatch = qtyWithUnitRegex.exec(input);
