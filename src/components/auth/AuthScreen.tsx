@@ -5,11 +5,11 @@ import {
   AlertCircle,
   Loader2,
   LogIn,
-  ShoppingCart,
   Sparkles,
   UserPlus,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
+import { AppIcon } from "@/components/layout/AppIcon";
 import { isFirebaseConfigured } from "@/lib/firebase/client";
 
 export function AuthScreen() {
@@ -80,9 +80,7 @@ export function AuthScreen() {
     <div className="min-h-[100dvh] bg-gradient-to-b from-emerald-50/70 via-slate-50 to-slate-100 px-4 py-8 flex flex-col items-center justify-center">
       <div className="w-full max-w-md space-y-6">
         <div className="text-center space-y-3">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-600 text-white shadow-md shadow-emerald-600/20">
-            <ShoppingCart className="h-7 w-7" aria-hidden="true" />
-          </div>
+          <AppIcon size={56} className="mx-auto h-14 w-14 rounded-2xl shadow-md shadow-emerald-600/20" />
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">
               Lista Smart

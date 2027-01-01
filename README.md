@@ -49,6 +49,7 @@ Acesse `http://localhost:3000`.
 npm test          # Executa a suíte de testes unitários e de componentes (Vitest)
 npm run typecheck # Verifica tipagem TypeScript (tsc --noEmit)
 npm run build     # Gera o build de produção Next.js
+npm run icons:generate # Atualiza favicon e ícones de instalação a partir do SVG
 ```
 
 ## Configuração de Ambiente (`.env.local`)

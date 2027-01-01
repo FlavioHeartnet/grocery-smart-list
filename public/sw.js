@@ -1,11 +1,14 @@
-const CACHE_NAME = "grocery-smart-list-v2";
+const CACHE_NAME = "grocery-smart-list-v3";
 const APP_SHELL_ASSETS = [
   "/",
   "/manifest.webmanifest",
   "/icons/icon.svg",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
+  "/icons/icon-192-maskable.png",
+  "/icons/icon-512-maskable.png",
   "/icons/apple-touch-icon.png",
+  "/favicon.ico",
 ];
 
 self.addEventListener("install", (event) => {
@@ -83,6 +86,7 @@ self.addEventListener("fetch", (event) => {
   const isCacheableStaticAsset =
     url.pathname.startsWith("/_next/static/") ||
     url.pathname.startsWith("/icons/") ||
+    url.pathname === "/favicon.ico" ||
     url.pathname === "/manifest.webmanifest";
 
   if (!isCacheableStaticAsset) {

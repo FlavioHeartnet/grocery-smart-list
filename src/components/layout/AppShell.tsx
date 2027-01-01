@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { AuthScreen } from "@/components/auth/AuthScreen";
+import { AppIcon } from "@/components/layout/AppIcon";
 import { useApp } from "@/context/AppContext";
 
 interface AppShellProps {
@@ -88,9 +89,7 @@ export function AppShell({
       <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/85">
         <div className="mx-auto flex max-w-lg items-center justify-between gap-3 px-4 py-3">
           <div className="min-w-0 flex items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
-              <ShoppingBasket className="h-5 w-5" aria-hidden="true" />
-            </div>
+            <AppIcon size={36} className="h-9 w-9 shrink-0 rounded-xl shadow-xs" />
             <div className="min-w-0">
               <h1 className="truncate text-base font-bold leading-tight text-slate-900">
                 {title}
