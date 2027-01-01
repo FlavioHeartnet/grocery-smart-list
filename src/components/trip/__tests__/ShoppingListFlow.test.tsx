@@ -140,6 +140,60 @@ describe("Active Shopping List Flow", () => {
     expect(screen.getByText(/0 itens/i)).toBeInTheDocument();
   });
 
+  it("keeps swipe-delete red backdrop and Excluir button hidden behind newly added voice items", async () => {
+    const { repo } = await setupTripHarness("test-voice-no-red-bleed");
+
+    render(
+      <AppProvider repositoryOverride={repo}>
+        <TripDetailPage />
+      </AppProvider>
+    );
+
+    await screen.findByText(/Atacadão/i);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Digitar frase de voz/i })
+    );
+    const voiceInput = await screen.findByLabelText(/Frase por voz/i);
+    fireEvent.change(voiceInput, {
+      target: { value: "azeitona 12 e 90" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Enviar frase/i }));
+
+    const itemNameEl = await within(
+      await screen.findByRole("list")
+    ).findByText(/Azeitona/i);
+
+    const foregroundContainer = itemNameEl.closest('[role="button"]')!;
+    const rowContent = foregroundContainer.firstElementChild!;
+    const swipeWrapper = foregroundContainer.parentElement!;
+    const deleteBtn = screen.getByLabelText(/Excluir Azeitona/i);
+    const deleteBackdrop = deleteBtn.parentElement!;
+
+    // While closed, the red backdrop and Excluir button must be visually hidden
+    expect(swipeWrapper).not.toHaveClass("bg-rose-600");
+    expect(deleteBackdrop).toHaveClass("opacity-0");
+    expect(deleteBackdrop).toHaveClass("pointer-events-none");
+
+    // Foreground must be opaque so the delete action can never bleed through
+    expect(foregroundContainer).toHaveClass("bg-white");
+    expect(rowContent).toHaveClass("bg-emerald-50");
+    expect(rowContent.className).not.toContain("bg-emerald-50/");
+
+    // Swiping left reveals the red backdrop and Excluir action
+    fireEvent.touchStart(foregroundContainer, {
+      touches: [{ clientX: 260, clientY: 120 }],
+    });
+    fireEvent.touchMove(foregroundContainer, {
+      touches: [{ clientX: 160, clientY: 122 }],
+    });
+    fireEvent.touchEnd(foregroundContainer);
+
+    expect(swipeWrapper).toHaveClass("bg-rose-600");
+    expect(deleteBackdrop).toHaveClass("opacity-100");
+    expect(deleteBackdrop).not.toHaveClass("pointer-events-none");
+  });
+
   it("shows 'Definir preço' badge for voice item with missing price and lets user tap row to set price", async () => {
     const { repo } = await setupTripHarness("test-missing-price");
 

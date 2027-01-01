@@ -136,12 +136,21 @@ export function SwipeableItemRow({
   };
 
   const isDragging = dragOffset !== null;
+  const isRevealed = isOpen || currentOffset < 0;
 
   return (
-    <div className="relative overflow-hidden bg-rose-600">
+    <div
+      className={`relative overflow-hidden ${
+        isRevealed ? "bg-rose-600" : "bg-white"
+      }`}
+    >
       {/* Revealed Delete Action behind the row */}
       <div
-        className="absolute inset-y-0 right-0 flex items-stretch"
+        className={`absolute inset-y-0 right-0 flex items-stretch ${
+          isRevealed
+            ? "opacity-100"
+            : "opacity-0 pointer-events-none transition-opacity duration-150"
+        }`}
         style={{ width: `${DELETE_ACTION_WIDTH}px` }}
       >
         <button
@@ -186,7 +195,7 @@ export function SwipeableItemRow({
             : "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)",
           touchAction: "pan-y",
         }}
-        className="relative z-10 w-full cursor-pointer select-none"
+        className="relative z-10 w-full cursor-pointer select-none bg-white"
       >
         {children}
       </div>

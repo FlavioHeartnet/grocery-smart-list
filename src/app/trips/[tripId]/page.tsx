@@ -664,7 +664,7 @@ export default function TripDetailPage() {
                       <div
                         className={`flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition active:bg-slate-100 ${
                           isNewest
-                            ? "bg-emerald-50/70 hover:bg-emerald-50"
+                            ? "bg-emerald-50 hover:bg-emerald-100"
                             : "bg-white hover:bg-slate-50"
                         }`}
                       >
