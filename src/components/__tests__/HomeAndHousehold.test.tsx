@@ -48,6 +48,8 @@ function buildMockRepository(
       name: "Casa da Maria",
       inviteCode: "MARIA1",
     }),
+    listUserHouseholds: vi.fn().mockResolvedValue([defaultHousehold]),
+    setActiveHousehold: vi.fn().mockResolvedValue(defaultHousehold),
     subscribeHousehold: vi.fn((_id, onChange) => {
       onChange(defaultHousehold);
       return () => {};
@@ -275,7 +277,26 @@ describe("Home screen and Household panel", () => {
     });
 
     expect(screen.getByText(otherHousehold.inviteCode)).toBeInTheDocument();
-    expect(screen.getByText(/2 membros/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/2 membros/i).length).toBeGreaterThanOrEqual(1);
+
+    // "Meus grupos" appears listing both houses and allows switching back in 1 tap
+    const myGroupsSection = await screen.findByRole("region", {
+      name: /Meus grupos/i,
+    });
+    expect(myGroupsSection).toHaveTextContent(/Casa de Você/i);
+    expect(myGroupsSection).toHaveTextContent(/Casa de Maria/i);
+
+    fireEvent.click(
+      within(myGroupsSection).getByRole("button", {
+        name: /Trocar para Casa de Você/i,
+      })
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { name: /Casa de Você/i })
+      ).toBeInTheDocument();
+    });
   });
 
   it("displays a dismissible sync error alert when a real-time subscription reports an error", async () => {

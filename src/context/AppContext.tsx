@@ -48,6 +48,7 @@ export const DEFAULT_LOCAL_USER: AppUser = {
 export interface AppContextValue {
   user: AppUser | null;
   household: Household | null;
+  userHouseholds: Household[];
   trips: ShoppingTrip[];
   products: ProductSummary[];
   repository: GroceryRepository;
@@ -130,21 +131,7 @@ function formatAuthError(error: unknown): string {
   }
 }
 
-function isIosStandalonePwa(): boolean {
-  if (typeof window === "undefined" || typeof navigator === "undefined") {
-    return false;
-  }
-  const ua = navigator.userAgent || "";
-  const isIos =
-    /iPad|iPhone|iPod/i.test(ua) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  const navWithStandalone = navigator as Navigator & { standalone?: boolean };
-  const isStandalone =
-    navWithStandalone.standalone === true ||
-    (typeof window.matchMedia === "function" &&
-      window.matchMedia("(display-mode: standalone)").matches);
-  return isIos && isStandalone;
-}
+const AUTH_REDIRECT_PENDING_KEY = "grocery_auth_redirect_pending";
 
 export interface AppProviderProps {
   children: React.ReactNode;
@@ -195,6 +182,7 @@ export function AppProvider({
   }, [syncErrors]);
 
   const [household, setHousehold] = useState<Household | null>(null);
+  const [userHouseholds, setUserHouseholds] = useState<Household[]>([]);
   const [activeHouseholdId, setActiveHouseholdId] = useState<string | null>(
     null
   );
@@ -245,11 +233,35 @@ export function AppProvider({
     }
 
     let cancelled = false;
-    getRedirectResult(auth).catch((error) => {
-      if (!cancelled) {
-        setAuthError(formatAuthError(error));
-      }
-    });
+    getRedirectResult(auth)
+      .then((result) => {
+        if (cancelled) return;
+        let hadPendingRedirect = false;
+        try {
+          hadPendingRedirect =
+            window.sessionStorage.getItem(AUTH_REDIRECT_PENDING_KEY) === "1";
+          window.sessionStorage.removeItem(AUTH_REDIRECT_PENDING_KEY);
+        } catch {
+          // ignore storage errors
+        }
+        if (result?.user) {
+          setUser(mapFirebaseUser(result.user));
+        } else if (hadPendingRedirect && !auth.currentUser) {
+          setAuthError(
+            "O navegador bloqueou a conclusão do login com Google após o redirecionamento. Tente novamente ou entre com e-mail e senha."
+          );
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          try {
+            window.sessionStorage.removeItem(AUTH_REDIRECT_PENDING_KEY);
+          } catch {
+            // ignore storage errors
+          }
+          setAuthError(formatAuthError(error));
+        }
+      });
 
     const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
       if (signingUpRef.current) {
@@ -278,6 +290,7 @@ export function AppProvider({
     if (!user) {
       setHousehold(null);
       setActiveHouseholdId(null);
+      setUserHouseholds([]);
       setTrips([]);
       setProducts([]);
       setSyncErrors({});
@@ -309,6 +322,29 @@ export function AppProvider({
     };
   }, [user, repository, setSourceSyncError]);
 
+  // Load all households the user belongs to so they can switch back and forth
+  useEffect(() => {
+    if (!user || !activeHouseholdId) {
+      return;
+    }
+
+    let cancelled = false;
+    repository
+      .listUserHouseholds(user.uid)
+      .then((list) => {
+        if (cancelled) return;
+        setUserHouseholds(list);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error("Failed to list user households:", err);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, activeHouseholdId, repository]);
+
   // Subscribe to household, trips, and products for the active householdId
   useEffect(() => {
     if (!activeHouseholdId) {
@@ -321,6 +357,13 @@ export function AppProvider({
         setSourceSyncError("household", null);
         if (nextHousehold) {
           setHousehold(nextHousehold);
+          setUserHouseholds((prev) =>
+            prev.some((item) => item.id === nextHousehold.id)
+              ? prev.map((item) =>
+                  item.id === nextHousehold.id ? nextHousehold : item
+                )
+              : [...prev, nextHousehold]
+          );
         }
       },
       (err) => setSourceSyncError("household", formatSyncError(err))
@@ -369,10 +412,6 @@ export function AppProvider({
     try {
       setIsDemoMode(false);
       const provider = new GoogleAuthProvider();
-      if (isIosStandalonePwa()) {
-        await signInWithRedirect(auth, provider);
-        return;
-      }
       try {
         await signInWithPopup(auth, provider);
       } catch (popupError) {
@@ -386,6 +425,11 @@ export function AppProvider({
           code === "auth/popup-blocked" ||
           code === "auth/operation-not-supported-in-this-environment"
         ) {
+          try {
+            window.sessionStorage.setItem(AUTH_REDIRECT_PENDING_KEY, "1");
+          } catch {
+            // ignore storage errors
+          }
           await signInWithRedirect(auth, provider);
           return;
         }
@@ -461,6 +505,7 @@ export function AppProvider({
     setIsDemoMode(false);
     setUser(null);
     setHousehold(null);
+    setUserHouseholds([]);
     setActiveHouseholdId(null);
     setTrips([]);
     setProducts([]);
@@ -478,6 +523,13 @@ export function AppProvider({
     setTrips([]);
     setProducts([]);
     setHousehold(nextHousehold);
+    setUserHouseholds((prev) =>
+      prev.some((item) => item.id === nextHousehold.id)
+        ? prev.map((item) =>
+            item.id === nextHousehold.id ? nextHousehold : item
+          )
+        : [...prev, nextHousehold]
+    );
     setActiveHouseholdId(nextHousehold.id);
   }, []);
 
@@ -487,6 +539,7 @@ export function AppProvider({
     () => ({
       user,
       household,
+      userHouseholds,
       trips,
       products,
       repository,
@@ -507,6 +560,7 @@ export function AppProvider({
     [
       user,
       household,
+      userHouseholds,
       trips,
       products,
       repository,

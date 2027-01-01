@@ -68,6 +68,11 @@ export interface GroceryRepository {
     user: EnsureHouseholdUserInput,
     inviteCode: string
   ): Promise<Household>;
+  listUserHouseholds(userId: string): Promise<Household[]>;
+  setActiveHousehold(
+    user: EnsureHouseholdUserInput,
+    householdId: string
+  ): Promise<Household>;
   subscribeHousehold(
     householdId: string,
     onChange: (household: Household | null) => void,

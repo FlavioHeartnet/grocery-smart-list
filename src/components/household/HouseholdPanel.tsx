@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import {
+  ArrowLeftRight,
   Check,
   Copy,
   Database,
@@ -16,6 +17,7 @@ export function HouseholdPanel() {
   const {
     user,
     household,
+    userHouseholds,
     repository,
     isDemoMode,
     signOut,
@@ -27,6 +29,10 @@ export function HouseholdPanel() {
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [joinSuccess, setJoinSuccess] = useState<string | null>(null);
+
+  const [switchingId, setSwitchingId] = useState<string | null>(null);
+  const [switchError, setSwitchError] = useState<string | null>(null);
+  const [switchSuccess, setSwitchSuccess] = useState<string | null>(null);
 
   const [seeding, setSeeding] = useState(false);
   const [seedMessage, setSeedMessage] = useState<string | null>(null);
@@ -77,6 +83,30 @@ export function HouseholdPanel() {
       );
     } finally {
       setJoining(false);
+    }
+  };
+
+  const handleSelectHousehold = async (targetHouseholdId: string) => {
+    if (switchingId || targetHouseholdId === household.id) return;
+    setSwitchingId(targetHouseholdId);
+    setSwitchError(null);
+    setSwitchSuccess(null);
+
+    try {
+      const selected = await repository.setActiveHousehold(
+        user,
+        targetHouseholdId
+      );
+      switchHousehold(selected);
+      setSwitchSuccess(`Grupo ativo alterado para "${selected.name}".`);
+    } catch (err) {
+      setSwitchError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível trocar de grupo."
+      );
+    } finally {
+      setSwitchingId(null);
     }
   };
 
@@ -160,6 +190,88 @@ export function HouseholdPanel() {
           </div>
         </div>
       </section>
+
+      {/* My Households Switcher */}
+      {userHouseholds.length > 1 && (
+        <section
+          aria-label="Meus grupos"
+          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3"
+        >
+          <div className="flex items-center gap-2.5">
+            <ArrowLeftRight
+              className="h-5 w-5 text-emerald-600"
+              aria-hidden="true"
+            />
+            <h3 className="text-base font-bold text-slate-900">
+              Meus grupos ({userHouseholds.length})
+            </h3>
+          </div>
+          <p className="text-sm text-slate-600">
+            Alterne entre as casas das quais você faz parte sem precisar digitar
+            o código novamente.
+          </p>
+
+          {switchError && (
+            <p role="alert" className="text-sm font-medium text-rose-600">
+              {switchError}
+            </p>
+          )}
+          {switchSuccess && (
+            <p role="status" className="text-sm font-medium text-emerald-700">
+              {switchSuccess}
+            </p>
+          )}
+
+          <ul className="space-y-2">
+            {userHouseholds.map((item) => {
+              const isCurrent = item.id === household.id;
+              const isSwitchingThis = switchingId === item.id;
+              const count = item.memberIds.length;
+              const countLabel = count === 1 ? "1 membro" : `${count} membros`;
+
+              return (
+                <li
+                  key={item.id}
+                  className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-3 ${
+                    isCurrent
+                      ? "border-emerald-300 bg-emerald-50/70"
+                      : "border-slate-200 bg-white"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-slate-900">
+                      {item.name}
+                    </p>
+                    <p className="text-xs text-slate-500">{countLabel}</p>
+                  </div>
+
+                  {isCurrent ? (
+                    <span className="shrink-0 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+                      Atual
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={Boolean(switchingId)}
+                      onClick={() => void handleSelectHousehold(item.id)}
+                      aria-label={`Trocar para ${item.name}`}
+                      className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-800 transition hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-800 active:scale-[0.98] disabled:opacity-60"
+                    >
+                      {isSwitchingThis && (
+                        <Loader2
+                          className="h-3.5 w-3.5 animate-spin"
+                          aria-hidden="true"
+                        />
+                      )}
+                      Trocar
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       {/* Join another household */}
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">

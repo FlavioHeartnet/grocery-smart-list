@@ -1,4 +1,4 @@
-const CACHE_NAME = "grocery-smart-list-v3";
+const CACHE_NAME = "grocery-smart-list-v4";
 const APP_SHELL_ASSETS = [
   "/",
   "/manifest.webmanifest",
@@ -47,8 +47,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Never intercept Next.js API routes.
-  if (url.pathname.startsWith("/api/")) {
+  // Never intercept Next.js API routes or Firebase Auth handler proxy routes.
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/__/")) {
     return;
   }
 

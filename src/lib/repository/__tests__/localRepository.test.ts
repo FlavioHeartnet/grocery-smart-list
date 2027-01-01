@@ -485,6 +485,34 @@ describe("localRepository", () => {
     expect(tripsSnapshot.at(-1)?.[0].id).toBe(trip.id);
     unsub();
   });
+
+  it("lists all households a user belongs to and allows switching active household back and forth", async () => {
+    const ownHousehold = await repo.ensureUserHousehold(userA);
+    const otherHousehold = await repo.ensureUserHousehold(userB);
+
+    // Initially userA only belongs to their own household
+    expect(await repo.listUserHouseholds(userA.uid)).toEqual([ownHousehold]);
+
+    // userA joins userB's household
+    await repo.joinHouseholdByCode(userA, otherHousehold.inviteCode);
+    const householdsAfterJoin = await repo.listUserHouseholds(userA.uid);
+    expect(householdsAfterJoin.map((h) => h.id)).toEqual([
+      ownHousehold.id,
+      otherHousehold.id,
+    ]);
+
+    // Switch back to ownHousehold and verify ensureUserHousehold remembers it
+    const switchedBack = await repo.setActiveHousehold(userA, ownHousehold.id);
+    expect(switchedBack.id).toBe(ownHousehold.id);
+    const ensured = await repo.ensureUserHousehold(userA);
+    expect(ensured.id).toBe(ownHousehold.id);
+
+    // Non-member cannot switch into another user's household
+    await expect(
+      repo.setActiveHousehold(userB, ownHousehold.id)
+    ).rejects.toThrow(/não faz parte/i);
+  });
 });
+
 
 

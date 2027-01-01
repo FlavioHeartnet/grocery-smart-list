@@ -187,6 +187,8 @@ function buildPopulatedRepository(): GroceryRepository {
   return {
     ensureUserHousehold: vi.fn().mockResolvedValue(household),
     joinHouseholdByCode: vi.fn().mockResolvedValue(household),
+    listUserHouseholds: vi.fn().mockResolvedValue([household]),
+    setActiveHousehold: vi.fn().mockResolvedValue(household),
     subscribeHousehold: vi.fn((_id, onChange) => {
       onChange(household);
       return () => {};

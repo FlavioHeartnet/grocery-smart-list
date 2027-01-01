@@ -19,6 +19,8 @@ function createMockRepository(): GroceryRepository {
   return {
     ensureUserHousehold: vi.fn(),
     joinHouseholdByCode: vi.fn(),
+    listUserHouseholds: vi.fn().mockResolvedValue([]),
+    setActiveHousehold: vi.fn(),
     subscribeHousehold: vi.fn(() => vi.fn()),
     subscribeTrips: vi.fn(() => vi.fn()),
     createTrip: vi.fn(),

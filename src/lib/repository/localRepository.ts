@@ -409,6 +409,55 @@ export function createLocalRepository(
       return data.household;
     },
 
+    async listUserHouseholds(userId: string): Promise<Household[]> {
+      const state = loadState();
+      const profile = state.users[userId];
+      if (!profile) {
+        return [];
+      }
+
+      const idSet = new Set<string>(profile.householdIds ?? []);
+      if (profile.activeHouseholdId) {
+        idSet.add(profile.activeHouseholdId);
+      }
+
+      const result: Household[] = [];
+      for (const id of idSet) {
+        const hh = state.households[id]?.household;
+        if (hh && hh.memberIds.includes(userId)) {
+          result.push(hh);
+        }
+      }
+      return result;
+    },
+
+    async setActiveHousehold(
+      user: EnsureHouseholdUserInput,
+      householdId: string
+    ): Promise<Household> {
+      const state = loadState();
+      const data = state.households[householdId];
+      if (!data || !data.household.memberIds.includes(user.uid)) {
+        throw new Error("Você não faz parte deste grupo doméstico.");
+      }
+
+      const prevUser = state.users[user.uid];
+      const householdIds = prevUser?.householdIds ?? [];
+      state.users[user.uid] = {
+        uid: user.uid,
+        displayName: user.displayName,
+        email: user.email,
+        ...(user.photoURL ? { photoURL: user.photoURL } : {}),
+        activeHouseholdId: householdId,
+        householdIds: householdIds.includes(householdId)
+          ? householdIds
+          : [...householdIds, householdId],
+      };
+
+      persistState(state);
+      return data.household;
+    },
+
     subscribeHousehold(
       householdId: string,
       onChange: (household: Household | null) => void

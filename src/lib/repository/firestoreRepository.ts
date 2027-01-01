@@ -534,6 +534,85 @@ export const firestoreRepository: GroceryRepository = {
     };
   },
 
+  async listUserHouseholds(userId: string): Promise<Household[]> {
+    const db = requireDb();
+    const userSnap = await getDoc(doc(db, "users", userId));
+    if (!userSnap.exists()) {
+      return [];
+    }
+
+    const profile = userSnap.data() as UserProfile;
+    const idSet = new Set<string>(
+      Array.isArray(profile.householdIds) ? profile.householdIds : []
+    );
+    if (profile.activeHouseholdId) {
+      idSet.add(profile.activeHouseholdId);
+    }
+
+    const ids = Array.from(idSet);
+    if (ids.length === 0) {
+      return [];
+    }
+
+    const snaps = await Promise.all(
+      ids.map((id) =>
+        getDoc(doc(db, "households", id)).catch(() => null)
+      )
+    );
+
+    const households: Household[] = [];
+    for (const snap of snaps) {
+      if (!snap || !snap.exists()) continue;
+      const hh: Household = {
+        ...(snap.data() as Omit<Household, "id">),
+        id: snap.id,
+      };
+      if (Array.isArray(hh.memberIds) && hh.memberIds.includes(userId)) {
+        households.push(hh);
+      }
+    }
+    return households;
+  },
+
+  async setActiveHousehold(
+    user: EnsureHouseholdUserInput,
+    householdId: string
+  ): Promise<Household> {
+    const db = requireDb();
+    const householdRef = doc(db, "households", householdId);
+    const hhSnap = await getDoc(householdRef);
+    if (!hhSnap.exists()) {
+      throw new Error("Grupo doméstico não encontrado.");
+    }
+
+    const household: Household = {
+      ...(hhSnap.data() as Omit<Household, "id">),
+      id: hhSnap.id,
+    };
+    if (!Array.isArray(household.memberIds) || !household.memberIds.includes(user.uid)) {
+      throw new Error("Você não faz parte deste grupo doméstico.");
+    }
+
+    const trimmedPhotoURL = user.photoURL?.trim();
+    const userRef = doc(db, "users", user.uid);
+    await commitOfflineSafe(
+      setDoc(
+        userRef,
+        stripUndefined({
+          uid: user.uid,
+          displayName: user.displayName,
+          email: user.email,
+          ...(trimmedPhotoURL ? { photoURL: trimmedPhotoURL } : {}),
+          activeHouseholdId: householdId,
+          householdIds: arrayUnion(householdId),
+        }),
+        { merge: true }
+      )
+    );
+
+    return household;
+  },
+
   subscribeHousehold(
     householdId: string,
     onChange: (household: Household | null) => void,
