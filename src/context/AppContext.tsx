@@ -55,6 +55,7 @@ export interface AppContextValue {
   isDemoMode: boolean;
   isLoading: boolean;
   authError: string | null;
+  syncError: string | null;
   signInWithGoogle: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (
@@ -66,6 +67,7 @@ export interface AppContextValue {
   enterDemoMode: () => Promise<void>;
   switchHousehold: (nextHousehold: Household) => void;
   clearAuthError: () => void;
+  clearSyncError: () => void;
 }
 
 const AppContext = createContext<AppContextValue | undefined>(undefined);
@@ -79,6 +81,24 @@ function mapFirebaseUser(fbUser: FirebaseUser): AppUser {
     email,
     ...(fbUser.photoURL ? { photoURL: fbUser.photoURL } : {}),
   };
+}
+
+function formatSyncError(error: unknown): string {
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? String((error as { code?: unknown }).code)
+      : "";
+
+  switch (code) {
+    case "permission-denied":
+      return "Sem permissão para sincronizar os dados. Verifique seu acesso ao grupo ou as regras do Firestore.";
+    case "unavailable":
+      return "Serviço temporariamente indisponível. Os dados serão sincronizados quando a conexão voltar.";
+    case "unauthenticated":
+      return "Sua sessão expirou. Faça login novamente para sincronizar.";
+    default:
+      return "Erro ao sincronizar com a nuvem. Tente recarregar a página.";
+  }
 }
 
 function formatAuthError(error: unknown): string {
@@ -149,7 +169,30 @@ export function AppProvider({
   const [isDemoMode, setIsDemoMode] = useState<boolean>(() => !firebaseReady);
   const [isAuthReady, setIsAuthReady] = useState<boolean>(() => !firebaseReady);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [syncErrors, setSyncErrors] = useState<Record<string, string>>({});
   const signingUpRef = useRef<boolean>(false);
+
+  const setSourceSyncError = useCallback((source: string, message: string | null) => {
+    setSyncErrors((prev) => {
+      if (message === null) {
+        if (!(source in prev)) {
+          return prev;
+        }
+        const next = { ...prev };
+        delete next[source];
+        return next;
+      }
+      if (prev[source] === message) {
+        return prev;
+      }
+      return { ...prev, [source]: message };
+    });
+  }, []);
+
+  const syncError = useMemo(() => {
+    const first = Object.values(syncErrors)[0];
+    return first ?? null;
+  }, [syncErrors]);
 
   const [household, setHousehold] = useState<Household | null>(null);
   const [activeHouseholdId, setActiveHouseholdId] = useState<string | null>(
@@ -237,6 +280,7 @@ export function AppProvider({
       setActiveHouseholdId(null);
       setTrips([]);
       setProducts([]);
+      setSyncErrors({});
       setIsHouseholdLoading(false);
       return;
     }
@@ -250,18 +294,20 @@ export function AppProvider({
         if (cancelled) return;
         setHousehold(ensured);
         setActiveHouseholdId(ensured.id);
+        setSourceSyncError("init", null);
         setIsHouseholdLoading(false);
       })
       .catch((err) => {
         if (cancelled) return;
         console.error("Failed to ensure user household:", err);
+        setSourceSyncError("init", formatSyncError(err));
         setIsHouseholdLoading(false);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [user, repository]);
+  }, [user, repository, setSourceSyncError]);
 
   // Subscribe to household, trips, and products for the active householdId
   useEffect(() => {
@@ -272,24 +318,30 @@ export function AppProvider({
     const unsubHousehold = repository.subscribeHousehold(
       activeHouseholdId,
       (nextHousehold) => {
+        setSourceSyncError("household", null);
         if (nextHousehold) {
           setHousehold(nextHousehold);
         }
-      }
+      },
+      (err) => setSourceSyncError("household", formatSyncError(err))
     );
 
     const unsubTrips = repository.subscribeTrips(
       activeHouseholdId,
       (nextTrips) => {
+        setSourceSyncError("trips", null);
         setTrips(nextTrips);
-      }
+      },
+      (err) => setSourceSyncError("trips", formatSyncError(err))
     );
 
     const unsubProducts = repository.subscribeProducts(
       activeHouseholdId,
       (nextProducts) => {
+        setSourceSyncError("products", null);
         setProducts(nextProducts);
-      }
+      },
+      (err) => setSourceSyncError("products", formatSyncError(err))
     );
 
     return () => {
@@ -297,10 +349,14 @@ export function AppProvider({
       unsubTrips();
       unsubProducts();
     };
-  }, [activeHouseholdId, repository]);
+  }, [activeHouseholdId, repository, setSourceSyncError]);
 
   const clearAuthError = useCallback(() => {
     setAuthError(null);
+  }, []);
+
+  const clearSyncError = useCallback(() => {
+    setSyncErrors({});
   }, []);
 
   const signInWithGoogle = useCallback(async () => {
@@ -395,6 +451,7 @@ export function AppProvider({
 
   const signOut = useCallback(async () => {
     setAuthError(null);
+    setSyncErrors({});
     if (!isDemoMode && firebaseReady) {
       const auth = getFirebaseAuth();
       if (auth) {
@@ -411,11 +468,13 @@ export function AppProvider({
 
   const enterDemoMode = useCallback(async () => {
     setAuthError(null);
+    setSyncErrors({});
     setIsDemoMode(true);
     setUser(DEFAULT_LOCAL_USER);
   }, []);
 
   const switchHousehold = useCallback((nextHousehold: Household) => {
+    setSyncErrors({});
     setTrips([]);
     setProducts([]);
     setHousehold(nextHousehold);
@@ -435,6 +494,7 @@ export function AppProvider({
       isDemoMode,
       isLoading,
       authError,
+      syncError,
       signInWithGoogle,
       signInWithEmail,
       signUpWithEmail,
@@ -442,6 +502,7 @@ export function AppProvider({
       enterDemoMode,
       switchHousehold,
       clearAuthError,
+      clearSyncError,
     }),
     [
       user,
@@ -453,6 +514,7 @@ export function AppProvider({
       isDemoMode,
       isLoading,
       authError,
+      syncError,
       signInWithGoogle,
       signInWithEmail,
       signUpWithEmail,
@@ -460,6 +522,7 @@ export function AppProvider({
       enterDemoMode,
       switchHousehold,
       clearAuthError,
+      clearSyncError,
     ]
   );
 

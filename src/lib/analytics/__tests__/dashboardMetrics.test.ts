@@ -405,5 +405,48 @@ describe("dashboardMetrics", () => {
       expect(result.percentChange).toBeCloseTo(24.2, 1);
       expect(result.availableBrands).toEqual(["Itambé", "Moça"]);
     });
+
+    it("filters out incompatible units when mixed normalizedUnits exist and flags hasMixedUnits", () => {
+      const mixed: PriceHistoryEntry[] = [
+        makeHistoryEntry({
+          id: "e_un",
+          date: "2026-10-01T10:00:00.000Z",
+          unitPrice: 5,
+          normalizedUnitPrice: 5,
+          normalizedUnit: "un",
+          totalPrice: 5,
+          itemName: "Tomate",
+        }),
+        makeHistoryEntry({
+          id: "e_kg_1",
+          date: "2026-11-01T10:00:00.000Z",
+          unitPrice: 10,
+          normalizedUnitPrice: 10,
+          normalizedUnit: "kg",
+          totalPrice: 10,
+          itemName: "Tomate",
+        }),
+        makeHistoryEntry({
+          id: "e_kg_2",
+          date: "2026-12-01T10:00:00.000Z",
+          unitPrice: 12,
+          normalizedUnitPrice: 12,
+          normalizedUnit: "kg",
+          totalPrice: 12,
+          itemName: "Tomate",
+        }),
+      ];
+
+      const result = buildPriceEvolutionSeries(mixed);
+
+      expect(result.normalizedUnit).toBe("kg");
+      expect(result.hasMixedUnits).toBe(true);
+      expect(result.points).toHaveLength(2);
+      expect(result.points.map((p) => p.normalizedUnitPrice)).toEqual([10, 12]);
+      expect(result.minPrice).toBe(10);
+      expect(result.maxPrice).toBe(12);
+      expect(result.latestPrice).toBe(12);
+      expect(result.percentChange).toBeCloseTo(20.0, 1);
+    });
   });
 });

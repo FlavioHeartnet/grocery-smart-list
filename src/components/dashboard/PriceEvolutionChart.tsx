@@ -116,6 +116,9 @@ export function PriceEvolutionChart({
             </h2>
             <p className="text-xs text-slate-500">
               Compare o preço normalizado ({`R$${unitSuffix}`}) ao longo do tempo
+              {series.hasMixedUnits
+                ? ` · exibindo apenas compras em R$${unitSuffix}`
+                : ""}
             </p>
           </div>
         </div>

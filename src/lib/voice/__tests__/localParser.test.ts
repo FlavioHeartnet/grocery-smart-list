@@ -178,4 +178,59 @@ describe("parsePortugueseUtterance", () => {
     expect(result.normalizedUnit).toBe("kg");
     expect(result.normalizedUnitPrice).toBe(17.5);
   });
+
+  it('parses bare-integer trailing price ("banana 7" and "banana sete")', () => {
+    const numeric = parsePortugueseUtterance("banana 7");
+    expect(numeric.name).toBe("Banana");
+    expect(numeric.quantity).toBe(1);
+    expect(numeric.unitPrice).toBe(7);
+    expect(numeric.totalPrice).toBe(7);
+
+    const spoken = parsePortugueseUtterance("banana sete");
+    expect(spoken.name).toBe("Banana");
+    expect(spoken.quantity).toBe(1);
+    expect(spoken.unitPrice).toBe(7);
+    expect(spoken.totalPrice).toBe(7);
+
+    const multiQty = parsePortugueseUtterance("2 bananas 7");
+    expect(multiQty.quantity).toBe(2);
+    expect(multiQty.totalPrice).toBe(7);
+    expect(multiQty.unitPrice).toBe(3.5);
+  });
+
+  it('does not treat product grade qualifiers like "arroz tipo 1" as a price', () => {
+    const result = parsePortugueseUtterance("arroz tipo 1");
+    expect(result.name).toBe("Arroz Tipo 1");
+    expect(result.unitPrice).toBe(0);
+    expect(result.totalPrice).toBe(0);
+  });
+
+  it('extracts brand "3 Corações" without confusing "3" with quantity or price', () => {
+    const withPrice = parsePortugueseUtterance("café 3 corações 18,90");
+    expect(withPrice.name).toBe("Café");
+    expect(withPrice.brand).toBe("3 Corações");
+    expect(withPrice.quantity).toBe(1);
+    expect(withPrice.unitPrice).toBe(18.9);
+    expect(withPrice.totalPrice).toBe(18.9);
+
+    const brandFirst = parsePortugueseUtterance("3 corações café 18,90");
+    expect(brandFirst.name).toBe("Café");
+    expect(brandFirst.brand).toBe("3 Corações");
+    expect(brandFirst.quantity).toBe(1);
+    expect(brandFirst.unitPrice).toBe(18.9);
+
+    const spokenBare = parsePortugueseUtterance("café três corações 18");
+    expect(spokenBare.name).toBe("Café");
+    expect(spokenBare.brand).toBe("3 Corações");
+    expect(spokenBare.quantity).toBe(1);
+    expect(spokenBare.unitPrice).toBe(18);
+    expect(spokenBare.totalPrice).toBe(18);
+
+    const noPrice = parsePortugueseUtterance("café 3 corações");
+    expect(noPrice.name).toBe("Café");
+    expect(noPrice.brand).toBe("3 Corações");
+    expect(noPrice.quantity).toBe(1);
+    expect(noPrice.unitPrice).toBe(0);
+    expect(noPrice.totalPrice).toBe(0);
+  });
 });

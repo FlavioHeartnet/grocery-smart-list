@@ -121,6 +121,13 @@ export default function TripDetailPage() {
       (nextItems) => {
         setItems(nextItems);
         setItemsLoaded(true);
+      },
+      (err) => {
+        console.error("Failed to subscribe to trip items:", err);
+        setActionError(
+          "Não foi possível sincronizar os itens desta compra. Verifique sua conexão ou permissões."
+        );
+        setItemsLoaded(true);
       }
     );
     return () => unsubscribe();

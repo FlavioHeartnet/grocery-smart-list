@@ -229,25 +229,40 @@ function mergeProductSummaryIncrementally(
     return 0;
   });
 
+  const latestUpsert = sortedUpserts[sortedUpserts.length - 1];
+  const existingLastDate = existing.lastPurchasedAt ?? "";
+  const useLatestUpsert = latestUpsert.date >= existingLastDate;
+  const effectiveUnit = useLatestUpsert
+    ? (latestUpsert.normalizedUnit ?? normalizedUnitHint ?? existing.normalizedUnit)
+    : existing.normalizedUnit;
+  const existingMatchesUnit = existing.normalizedUnit === effectiveUnit;
+
   const positivePrices: number[] = [];
-  if (Number.isFinite(existing.minUnitPrice) && existing.minUnitPrice > 0) {
-    positivePrices.push(existing.minUnitPrice);
-  }
-  if (Number.isFinite(existing.maxUnitPrice) && existing.maxUnitPrice > 0) {
-    positivePrices.push(existing.maxUnitPrice);
+  if (existingMatchesUnit) {
+    if (Number.isFinite(existing.minUnitPrice) && existing.minUnitPrice > 0) {
+      positivePrices.push(existing.minUnitPrice);
+    }
+    if (Number.isFinite(existing.maxUnitPrice) && existing.maxUnitPrice > 0) {
+      positivePrices.push(existing.maxUnitPrice);
+    }
   }
 
   let addedSpent = 0;
   let addedQuantity = 0;
   for (const entry of sortedUpserts) {
-    if (Number.isFinite(entry.normalizedUnitPrice) && entry.normalizedUnitPrice > 0) {
-      positivePrices.push(entry.normalizedUnitPrice);
-    }
     if (Number.isFinite(entry.totalPrice)) {
       addedSpent += entry.totalPrice;
     }
-    if (Number.isFinite(entry.quantity)) {
-      addedQuantity += entry.quantity;
+    if (entry.normalizedUnit === effectiveUnit) {
+      if (
+        Number.isFinite(entry.normalizedUnitPrice) &&
+        entry.normalizedUnitPrice > 0
+      ) {
+        positivePrices.push(entry.normalizedUnitPrice);
+      }
+      if (Number.isFinite(entry.quantity)) {
+        addedQuantity += entry.quantity;
+      }
     }
   }
 
@@ -256,23 +271,23 @@ function mergeProductSummaryIncrementally(
   const maxUnitPrice =
     positivePrices.length > 0 ? roundCurrency(Math.max(...positivePrices)) : 0;
 
-  const latestUpsert = sortedUpserts[sortedUpserts.length - 1];
-  const existingLastDate = existing.lastPurchasedAt ?? "";
-  const useLatestUpsert = latestUpsert.date >= existingLastDate;
+  const baseQuantity =
+    existingMatchesUnit && Number.isFinite(existing.totalQuantityBought)
+      ? existing.totalQuantityBought
+      : 0;
 
   const merged: ProductSummary = {
     canonicalKey,
     canonicalName: canonicalNameHint ?? existing.canonicalName,
-    normalizedUnit: normalizedUnitHint ?? existing.normalizedUnit,
-    purchaseCount: (Number.isFinite(existing.purchaseCount) ? existing.purchaseCount : 0) + sortedUpserts.length,
+    normalizedUnit: effectiveUnit,
+    purchaseCount:
+      (Number.isFinite(existing.purchaseCount) ? existing.purchaseCount : 0) +
+      sortedUpserts.length,
     totalSpent: roundCurrency(
-      (Number.isFinite(existing.totalSpent) ? existing.totalSpent : 0) + addedSpent
+      (Number.isFinite(existing.totalSpent) ? existing.totalSpent : 0) +
+        addedSpent
     ),
-    totalQuantityBought: roundQuantity(
-      (Number.isFinite(existing.totalQuantityBought)
-        ? existing.totalQuantityBought
-        : 0) + addedQuantity
-    ),
+    totalQuantityBought: roundQuantity(baseQuantity + addedQuantity),
     minUnitPrice,
     maxUnitPrice,
     lastUnitPrice: useLatestUpsert
@@ -519,38 +534,54 @@ export const firestoreRepository: GroceryRepository = {
 
   subscribeHousehold(
     householdId: string,
-    onChange: (household: Household | null) => void
+    onChange: (household: Household | null) => void,
+    onError?: (error: Error) => void
   ): Unsubscribe {
     const db = requireDb();
     const householdRef = doc(db, "households", householdId);
-    return onSnapshot(householdRef, (snap) => {
-      if (!snap.exists()) {
-        onChange(null);
-        return;
+    return onSnapshot(
+      householdRef,
+      (snap) => {
+        if (!snap.exists()) {
+          onChange(null);
+          return;
+        }
+        onChange({
+          ...(snap.data() as Omit<Household, "id">),
+          id: snap.id,
+        });
+      },
+      (error) => {
+        console.error("Firestore subscribeHousehold error:", error);
+        onError?.(error);
       }
-      onChange({
-        ...(snap.data() as Omit<Household, "id">),
-        id: snap.id,
-      });
-    });
+    );
   },
 
   subscribeTrips(
     householdId: string,
-    onChange: (trips: ShoppingTrip[]) => void
+    onChange: (trips: ShoppingTrip[]) => void,
+    onError?: (error: Error) => void
   ): Unsubscribe {
     const db = requireDb();
     const tripsQuery = query(
       collection(db, "households", householdId, "trips"),
       orderBy("startedAt", "desc")
     );
-    return onSnapshot(tripsQuery, (snap) => {
-      const trips: ShoppingTrip[] = snap.docs.map((docSnap) => ({
-        ...(docSnap.data() as Omit<ShoppingTrip, "id">),
-        id: docSnap.id,
-      }));
-      onChange(trips);
-    });
+    return onSnapshot(
+      tripsQuery,
+      (snap) => {
+        const trips: ShoppingTrip[] = snap.docs.map((docSnap) => ({
+          ...(docSnap.data() as Omit<ShoppingTrip, "id">),
+          id: docSnap.id,
+        }));
+        onChange(trips);
+      },
+      (error) => {
+        console.error("Firestore subscribeTrips error:", error);
+        onError?.(error);
+      }
+    );
   },
 
   async createTrip(
@@ -669,20 +700,28 @@ export const firestoreRepository: GroceryRepository = {
   subscribeTripItems(
     householdId: string,
     tripId: string,
-    onChange: (items: ShoppingItem[]) => void
+    onChange: (items: ShoppingItem[]) => void,
+    onError?: (error: Error) => void
   ): Unsubscribe {
     const db = requireDb();
     const itemsQuery = query(
       collection(db, "households", householdId, "trips", tripId, "items"),
       orderBy("createdAt", "asc")
     );
-    return onSnapshot(itemsQuery, (snap) => {
-      const items: ShoppingItem[] = snap.docs.map((docSnap) => ({
-        ...(docSnap.data() as Omit<ShoppingItem, "id">),
-        id: docSnap.id,
-      }));
-      onChange(items);
-    });
+    return onSnapshot(
+      itemsQuery,
+      (snap) => {
+        const items: ShoppingItem[] = snap.docs.map((docSnap) => ({
+          ...(docSnap.data() as Omit<ShoppingItem, "id">),
+          id: docSnap.id,
+        }));
+        onChange(items);
+      },
+      (error) => {
+        console.error("Firestore subscribeTripItems error:", error);
+        onError?.(error);
+      }
+    );
   },
 
   async addItem(
@@ -1099,20 +1138,28 @@ export const firestoreRepository: GroceryRepository = {
 
   subscribeProducts(
     householdId: string,
-    onChange: (products: ProductSummary[]) => void
+    onChange: (products: ProductSummary[]) => void,
+    onError?: (error: Error) => void
   ): Unsubscribe {
     const db = requireDb();
     const productsQuery = query(
       collection(db, "households", householdId, "products"),
       orderBy("totalSpent", "desc")
     );
-    return onSnapshot(productsQuery, (snap) => {
-      const products: ProductSummary[] = snap.docs.map((docSnap) => ({
-        ...(docSnap.data() as Omit<ProductSummary, "canonicalKey">),
-        canonicalKey: docSnap.id,
-      }));
-      onChange(products);
-    });
+    return onSnapshot(
+      productsQuery,
+      (snap) => {
+        const products: ProductSummary[] = snap.docs.map((docSnap) => ({
+          ...(docSnap.data() as Omit<ProductSummary, "canonicalKey">),
+          canonicalKey: docSnap.id,
+        }));
+        onChange(products);
+      },
+      (error) => {
+        console.error("Firestore subscribeProducts error:", error);
+        onError?.(error);
+      }
+    );
   },
 
   async getProductPriceHistory(

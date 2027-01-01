@@ -183,4 +183,50 @@ describe("recomputeProductSummary", () => {
     expect(summary?.maxUnitPrice).toBe(48);
     expect(summary?.lastUnitPrice).toBe(48);
   });
+
+  it("isolates min/max/quantity to the latest normalizedUnit when mixed units exist while keeping totalSpent and purchaseCount across all entries", () => {
+    const entries: PriceHistoryEntry[] = [
+      makeEntry({
+        id: "trip-1_item-1",
+        date: "2026-10-01T10:00:00.000Z",
+        unitPrice: 5,
+        normalizedUnitPrice: 5,
+        normalizedUnit: "un",
+        quantity: 1,
+        totalPrice: 5,
+        itemName: "Tomate",
+      }),
+      makeEntry({
+        id: "trip-2_item-1",
+        date: "2026-11-01T10:00:00.000Z",
+        unitPrice: 12,
+        normalizedUnitPrice: 12,
+        normalizedUnit: "kg",
+        quantity: 1,
+        totalPrice: 12,
+        itemName: "Tomate",
+      }),
+      makeEntry({
+        id: "trip-3_item-1",
+        date: "2026-12-01T10:00:00.000Z",
+        unitPrice: 10,
+        normalizedUnitPrice: 10,
+        normalizedUnit: "kg",
+        quantity: 2,
+        totalPrice: 20,
+        itemName: "Tomate",
+      }),
+    ];
+
+    const summary = recomputeProductSummary("tomate", "Tomate", "un", entries);
+
+    expect(summary).not.toBeNull();
+    expect(summary?.normalizedUnit).toBe("kg");
+    expect(summary?.minUnitPrice).toBe(10);
+    expect(summary?.maxUnitPrice).toBe(12);
+    expect(summary?.lastUnitPrice).toBe(10);
+    expect(summary?.totalQuantityBought).toBe(3);
+    expect(summary?.totalSpent).toBe(37);
+    expect(summary?.purchaseCount).toBe(3);
+  });
 });

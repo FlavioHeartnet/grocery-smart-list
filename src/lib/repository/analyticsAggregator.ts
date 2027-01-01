@@ -74,7 +74,14 @@ export function recomputeProductSummary(
     return 0;
   });
 
-  const positivePrices = sorted
+  const latest = sorted[sorted.length - 1];
+  const effectiveUnit: NormalizedUnit = latest.normalizedUnit ?? normalizedUnit;
+
+  const sameUnitEntries = sorted.filter(
+    (entry) => entry.normalizedUnit === effectiveUnit
+  );
+
+  const positivePrices = sameUnitEntries
     .map((entry) => entry.normalizedUnitPrice)
     .filter((price) => Number.isFinite(price) && price > 0);
 
@@ -84,23 +91,23 @@ export function recomputeProductSummary(
     positivePrices.length > 0 ? roundCurrency(Math.max(...positivePrices)) : 0;
 
   let totalSpent = 0;
-  let totalQuantityBought = 0;
-
   for (const entry of sorted) {
     if (Number.isFinite(entry.totalPrice)) {
       totalSpent += entry.totalPrice;
     }
+  }
+
+  let totalQuantityBought = 0;
+  for (const entry of sameUnitEntries) {
     if (Number.isFinite(entry.quantity)) {
       totalQuantityBought += entry.quantity;
     }
   }
 
-  const latest = sorted[sorted.length - 1];
-
   const summary: ProductSummary = {
     canonicalKey,
     canonicalName,
-    normalizedUnit,
+    normalizedUnit: effectiveUnit,
     lastUnitPrice: roundCurrency(
       Number.isFinite(latest.normalizedUnitPrice) ? latest.normalizedUnitPrice : 0
     ),

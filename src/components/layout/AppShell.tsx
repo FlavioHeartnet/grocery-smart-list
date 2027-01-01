@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  AlertTriangle,
   BarChart3,
   Cloud,
   HardDrive,
@@ -11,6 +12,7 @@ import {
   ShoppingBasket,
   Users,
   WifiOff,
+  X,
 } from "lucide-react";
 import { AuthScreen } from "@/components/auth/AuthScreen";
 import { useApp } from "@/context/AppContext";
@@ -51,7 +53,15 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const pathname = usePathname() ?? "/";
-  const { user, household, isOnline, isDemoMode, isLoading } = useApp();
+  const {
+    user,
+    household,
+    isOnline,
+    isDemoMode,
+    isLoading,
+    syncError,
+    clearSyncError,
+  } = useApp();
 
   if (isLoading) {
     return (
@@ -121,6 +131,29 @@ export function AppShell({
           </div>
         </div>
       </header>
+
+      {syncError && (
+        <div
+          role="alert"
+          className="mx-auto mt-3 max-w-lg px-4"
+        >
+          <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800 shadow-xs">
+            <AlertTriangle
+              className="mt-0.5 h-4 w-4 shrink-0 text-rose-600"
+              aria-hidden="true"
+            />
+            <p className="flex-1 leading-relaxed">{syncError}</p>
+            <button
+              type="button"
+              onClick={clearSyncError}
+              aria-label="Fechar aviso de sincronização"
+              className="rounded-lg p-1 text-rose-600 transition hover:bg-rose-100"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
 
       <main className="mx-auto max-w-lg px-4 pt-4 pb-28">{children}</main>
 

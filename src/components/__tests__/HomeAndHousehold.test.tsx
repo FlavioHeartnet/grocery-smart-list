@@ -276,4 +276,35 @@ describe("Home screen and Household panel", () => {
     expect(screen.getByText(otherHousehold.inviteCode)).toBeInTheDocument();
     expect(screen.getByText(/2 membros/i)).toBeInTheDocument();
   });
+
+  it("displays a dismissible sync error alert when a real-time subscription reports an error", async () => {
+    const permissionError = Object.assign(new Error("Missing permissions"), {
+      code: "permission-denied",
+    });
+
+    const repo = buildMockRepository({
+      subscribeTrips: vi.fn((_id, _onChange, onError) => {
+        onError?.(permissionError);
+        return () => {};
+      }),
+    });
+
+    render(
+      <AppProvider repositoryOverride={repo}>
+        <HomePage />
+      </AppProvider>
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/Sem permissão para sincronizar os dados/i);
+
+    const closeBtn = screen.getByRole("button", {
+      name: /Fechar aviso de sincronização/i,
+    });
+    fireEvent.click(closeBtn);
+
+    await waitFor(() => {
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+  });
 });

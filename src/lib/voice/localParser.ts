@@ -391,6 +391,62 @@ const PRICE_SUFFIX =
 
 const UNIT_LOOKAHEAD = `(?!\\s*(?:${ALL_UNIT_WORDS})${TOKEN_END})`;
 
+const NON_PRICE_QUALIFIERS = new Set([
+  "tipo",
+  "numero",
+  "nº",
+  "tam",
+  "tamanho",
+  "classe",
+  "grau",
+  "fase",
+  "etapa",
+  "nota",
+  "zero",
+]);
+
+const NUMERIC_BRAND_PATTERNS: Array<{ pattern: RegExp; original: string }> = [
+  {
+    pattern: new RegExp(
+      `(${TOKEN_START})(?:3|tr[eê]s)\\s+cora[cç][oõ]es${TOKEN_END}`,
+      "gi"
+    ),
+    original: "3 Corações",
+  },
+];
+
+function protectNumericBrands(input: string): {
+  masked: string;
+  restore: (text: string) => string;
+} {
+  let masked = input;
+  const replacements: Array<{ token: string; original: string }> = [];
+
+  NUMERIC_BRAND_PATTERNS.forEach((entry, index) => {
+    const token = `__BRAND_${index}__`;
+    if (entry.pattern.test(masked)) {
+      entry.pattern.lastIndex = 0;
+      masked = masked.replace(
+        entry.pattern,
+        (_match, lead: string) => `${lead}${token}`
+      );
+      replacements.push({ token, original: entry.original });
+    }
+    entry.pattern.lastIndex = 0;
+  });
+
+  return {
+    masked,
+    restore: (text: string) => {
+      let restored = text;
+      for (const { token, original } of replacements) {
+        restored = restored.replace(new RegExp(token, "g"), original);
+      }
+      return restored;
+    },
+  };
+}
+
 /**
  * Converts spoken PT-BR number words into digits for reliable price & quantity extraction
  * while preserving `"meio"`/`"meia"` (fractional half) and keeping `"<unit> e <ten>"`
@@ -480,6 +536,20 @@ function normalizeSpokenNumbers(input: string): string {
     }
   );
 
+  // 6. Trailing standalone spoken integer at end of utterance (e.g. "banana sete" -> "banana 7")
+  text = text.replace(
+    new RegExp(`^(.+?)\\s+(${simpleIntPat})([\\s.!?]*)$`, "i"),
+    (fullMatch, prefix: string, word: string, trailing: string) => {
+      const lastWord = normalizeAsciiLower(
+        prefix.trim().split(/\s+/).pop() ?? ""
+      ).replace(/[^a-z0-9º]/g, "");
+      if (!/[a-zA-ZÀ-ÿ]/.test(prefix) || NON_PRICE_QUALIFIERS.has(lastWord)) {
+        return fullMatch;
+      }
+      return `${prefix} ${NUMBER_WORDS[word.toLowerCase()]}${trailing}`;
+    }
+  );
+
   return text;
 }
 
@@ -552,6 +622,33 @@ function extractPrice(input: string): ExtractedPrice {
       mode: classifyPriceMode(prefix, suffix),
       remaining: removeSpan(input, m4.index, m4.index + m4[0].length),
     };
+  }
+
+  // Pattern 5: Trailing bare integer price (e.g. "banana 7", "arroz Camil 28")
+  const trailingBareInteger = new RegExp(
+    `^(.+?)\\s+(\\d+)${PRICE_SUFFIX}[\\s.!?]*$`,
+    "i"
+  );
+  const m5 = trailingBareInteger.exec(input);
+  if (m5) {
+    const prefixText = m5[1].trim();
+    const rawNum = m5[2];
+    const suffix = m5[3];
+    const lastWord = normalizeAsciiLower(
+      prefixText.split(/\s+/).pop() ?? ""
+    ).replace(/[^a-z0-9º]/g, "");
+    const parsedInt = Number.parseInt(rawNum, 10);
+    if (
+      /[a-zA-ZÀ-ÿ]/.test(prefixText) &&
+      parsedInt > 0 &&
+      !NON_PRICE_QUALIFIERS.has(lastWord)
+    ) {
+      return {
+        amount: round2(parsedInt),
+        mode: classifyPriceMode(undefined, suffix),
+        remaining: prefixText,
+      };
+    }
   }
 
   return { amount: 0, mode: "ambiguous", remaining: input };
@@ -814,9 +911,10 @@ export function parsePortugueseUtterance(
   existingProducts?: ExistingProductRef[]
 ): ParsedVoiceItem {
   const rawTranscript = transcript.trim();
-  const normalizedInput = normalizeSpokenNumbers(
+  const { masked, restore } = protectNumericBrands(
     rawTranscript.replace(/\s+/g, " ")
   );
+  const normalizedInput = normalizeSpokenNumbers(masked);
 
   const { amount, mode, remaining: withoutPrice } =
     extractPrice(normalizedInput);
@@ -842,7 +940,8 @@ export function parsePortugueseUtterance(
     totalPrice
   );
 
-  const withoutPackaging = stripPackagingPrefix(withoutQty || normalizedInput);
+  const restoredRemaining = restore(withoutQty || normalizedInput);
+  const withoutPackaging = stripPackagingPrefix(restoredRemaining);
   const { cleanName: nameWithoutBrand, brand: detectedBrand } =
     extractExplicitOrKnownBrand(withoutPackaging);
   const displayName = formatDisplayName(nameWithoutBrand);

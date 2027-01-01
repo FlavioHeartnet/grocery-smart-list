@@ -70,11 +70,13 @@ export interface GroceryRepository {
   ): Promise<Household>;
   subscribeHousehold(
     householdId: string,
-    onChange: (household: Household | null) => void
+    onChange: (household: Household | null) => void,
+    onError?: (error: Error) => void
   ): Unsubscribe;
   subscribeTrips(
     householdId: string,
-    onChange: (trips: ShoppingTrip[]) => void
+    onChange: (trips: ShoppingTrip[]) => void,
+    onError?: (error: Error) => void
   ): Unsubscribe;
   createTrip(householdId: string, input: CreateTripInput): Promise<ShoppingTrip>;
   updateTrip(
@@ -85,7 +87,8 @@ export interface GroceryRepository {
   subscribeTripItems(
     householdId: string,
     tripId: string,
-    onChange: (items: ShoppingItem[]) => void
+    onChange: (items: ShoppingItem[]) => void,
+    onError?: (error: Error) => void
   ): Unsubscribe;
   addItem(
     householdId: string,
@@ -102,7 +105,8 @@ export interface GroceryRepository {
   completeTrip(householdId: string, tripId: string): Promise<ShoppingTrip>;
   subscribeProducts(
     householdId: string,
-    onChange: (products: ProductSummary[]) => void
+    onChange: (products: ProductSummary[]) => void,
+    onError?: (error: Error) => void
   ): Unsubscribe;
   getProductPriceHistory(
     householdId: string,

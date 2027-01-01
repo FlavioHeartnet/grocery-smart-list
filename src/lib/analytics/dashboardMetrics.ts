@@ -40,6 +40,7 @@ export interface PriceEvolutionSeries {
   latestPrice: number | null;
   percentChange: number | null;
   normalizedUnit: NormalizedUnit;
+  hasMixedUnits?: boolean;
 }
 
 function roundCurrency(value: number): number {
@@ -233,7 +234,19 @@ export function buildPriceEvolutionSeries(
 
   const sorted = [...filtered].sort((a, b) => a.date.localeCompare(b.date));
 
-  const points: PriceEvolutionPoint[] = sorted.map((entry) => ({
+  const normalizedUnit: NormalizedUnit =
+    sorted[sorted.length - 1]?.normalizedUnit ??
+    entries[0]?.normalizedUnit ??
+    "un";
+
+  const hasMixedUnits = sorted.some(
+    (entry) => entry.normalizedUnit !== normalizedUnit
+  );
+  const unitConsistent = hasMixedUnits
+    ? sorted.filter((entry) => entry.normalizedUnit === normalizedUnit)
+    : sorted;
+
+  const points: PriceEvolutionPoint[] = unitConsistent.map((entry) => ({
     date: entry.date,
     label: formatDateBR(entry.date),
     normalizedUnitPrice: entry.normalizedUnitPrice,
@@ -245,11 +258,6 @@ export function buildPriceEvolutionSeries(
     itemName: entry.itemName,
   }));
 
-  const normalizedUnit: NormalizedUnit =
-    sorted[sorted.length - 1]?.normalizedUnit ??
-    entries[0]?.normalizedUnit ??
-    "un";
-
   if (points.length === 0) {
     return {
       points: [],
@@ -259,6 +267,7 @@ export function buildPriceEvolutionSeries(
       latestPrice: null,
       percentChange: null,
       normalizedUnit,
+      hasMixedUnits,
     };
   }
 
@@ -290,5 +299,6 @@ export function buildPriceEvolutionSeries(
     latestPrice,
     percentChange,
     normalizedUnit,
+    hasMixedUnits,
   };
 }
