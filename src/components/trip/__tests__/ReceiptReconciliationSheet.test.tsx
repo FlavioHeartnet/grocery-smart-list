@@ -27,6 +27,7 @@ function createMockRepository(): GroceryRepository {
     addItem: vi.fn().mockResolvedValue({}),
     updateItem: vi.fn().mockResolvedValue({}),
     deleteItem: vi.fn().mockResolvedValue(undefined),
+    deleteTrip: vi.fn().mockResolvedValue(undefined),
     completeTrip: vi.fn(),
     subscribeProducts: vi.fn(() => vi.fn()),
     getProductPriceHistory: vi.fn().mockResolvedValue([]),

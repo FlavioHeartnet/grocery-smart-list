@@ -802,6 +802,27 @@ export function createLocalRepository(
       notifyTrips(householdId);
     },
 
+    async deleteTrip(householdId: string, tripId: string): Promise<void> {
+      const state = loadState();
+      const data = getHouseholdData(state, householdId);
+      const trip = data.trips[tripId];
+
+      if (!trip) {
+        return;
+      }
+
+      if (trip.status !== "active") {
+        throw new Error("Apenas compras em andamento podem ser excluídas.");
+      }
+
+      delete data.trips[tripId];
+      delete data.itemsByTrip[tripId];
+
+      persistState(state);
+      notifyTripItems(householdId, tripId);
+      notifyTrips(householdId);
+    },
+
     async completeTrip(
       householdId: string,
       tripId: string

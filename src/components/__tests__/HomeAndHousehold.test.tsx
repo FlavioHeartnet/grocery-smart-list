@@ -1,5 +1,5 @@
 import React from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import HomePage from "@/app/page";
 import { HouseholdPanel } from "@/components/household/HouseholdPanel";
@@ -71,6 +71,7 @@ function buildMockRepository(
     addItem: vi.fn(),
     updateItem: vi.fn(),
     deleteItem: vi.fn(),
+    deleteTrip: vi.fn().mockResolvedValue(undefined),
     completeTrip: vi.fn().mockResolvedValue({
       id: "trip_old",
       supermarketName: "Carrefour",
@@ -307,4 +308,175 @@ describe("Home screen and Household panel", () => {
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
   });
+
+  it("allows deleting an active trip from Home via swipe-left with confirmation and keeps completed trips non-deletable", async () => {
+    const activeTrip: ShoppingTrip = {
+      id: "trip_active_1",
+      supermarketName: "Angeloni",
+      status: "active",
+      startedAt: new Date().toISOString(),
+      totalAmount: 49.4,
+      itemCount: 3,
+      createdBy: "local-user",
+      updatedAt: new Date().toISOString(),
+    };
+    const completedTrip: ShoppingTrip = {
+      id: "trip_done_1",
+      supermarketName: "Carrefour",
+      status: "completed",
+      startedAt: "2026-12-20T12:00:00.000Z",
+      completedAt: "2026-12-20T13:00:00.000Z",
+      totalAmount: 180.0,
+      itemCount: 8,
+      createdBy: "local-user",
+      updatedAt: "2026-12-20T13:00:00.000Z",
+    };
+
+    const repo = buildMockRepository({
+      subscribeTrips: vi.fn((_id, onChange) => {
+        onChange([activeTrip, completedTrip]);
+        return () => {};
+      }),
+    });
+
+    render(
+      <AppProvider repositoryOverride={repo}>
+        <HomePage />
+      </AppProvider>
+    );
+
+    const activeSection = await screen.findByRole("region", {
+      name: /Compras em andamento/i,
+    });
+    const activeLabel = within(activeSection).getByText(/Angeloni/i);
+    const swipeContainer = activeLabel.closest('[role="button"]')!;
+
+    // Completed trips must not expose a swipe-delete button
+    expect(screen.queryByLabelText(/Excluir Carrefour/i)).not.toBeInTheDocument();
+
+    // Normal tap navigates to the active trip page
+    fireEvent.click(swipeContainer);
+    expect(pushMock).toHaveBeenCalledWith("/trips/trip_active_1");
+
+    // Swipe left reveals Excluir button
+    fireEvent.touchStart(swipeContainer, {
+      touches: [{ clientX: 260, clientY: 120 }],
+    });
+    fireEvent.touchMove(swipeContainer, {
+      touches: [{ clientX: 150, clientY: 122 }],
+    });
+    fireEvent.touchEnd(swipeContainer);
+
+    const revealDeleteBtn = screen.getByRole("button", {
+      name: /Excluir Angeloni/i,
+    });
+    fireEvent.click(revealDeleteBtn);
+
+    // Confirmation dialog opens
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(/Excluir compra em andamento/i);
+    expect(dialog).toHaveTextContent(/Angeloni/i);
+    expect(dialog).toHaveTextContent(/3 itens/i);
+
+    // Cancel closes dialog without deleting
+    fireEvent.click(screen.getByRole("button", { name: /^Cancelar$/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(repo.deleteTrip).not.toHaveBeenCalled();
+
+    // Re-open via swipe and dismiss with Escape
+    fireEvent.touchStart(swipeContainer, {
+      touches: [{ clientX: 260, clientY: 120 }],
+    });
+    fireEvent.touchMove(swipeContainer, {
+      touches: [{ clientX: 150, clientY: 122 }],
+    });
+    fireEvent.touchEnd(swipeContainer);
+    fireEvent.click(
+      screen.getByRole("button", { name: /Excluir Angeloni/i })
+    );
+    await screen.findByRole("dialog");
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(repo.deleteTrip).not.toHaveBeenCalled();
+
+    // Re-open via swipe and confirm deletion
+    fireEvent.touchStart(swipeContainer, {
+      touches: [{ clientX: 260, clientY: 120 }],
+    });
+    fireEvent.touchMove(swipeContainer, {
+      touches: [{ clientX: 150, clientY: 122 }],
+    });
+    fireEvent.touchEnd(swipeContainer);
+    fireEvent.click(
+      screen.getByRole("button", { name: /Excluir Angeloni/i })
+    );
+    await screen.findByRole("dialog");
+    fireEvent.click(
+      screen.getByRole("button", { name: /Excluir compra/i })
+    );
+
+    await waitFor(() => {
+      expect(repo.deleteTrip).toHaveBeenCalledWith("hh_1", "trip_active_1");
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+  });
+
+  it("shows an error alert when deleting an active trip fails", async () => {
+    const activeTrip: ShoppingTrip = {
+      id: "trip_fail_1",
+      supermarketName: "Bistek",
+      status: "active",
+      startedAt: new Date().toISOString(),
+      totalAmount: 10,
+      itemCount: 1,
+      createdBy: "local-user",
+      updatedAt: new Date().toISOString(),
+    };
+
+    const repo = buildMockRepository({
+      subscribeTrips: vi.fn((_id, onChange) => {
+        onChange([activeTrip]);
+        return () => {};
+      }),
+      deleteTrip: vi
+        .fn()
+        .mockRejectedValue(new Error("Falha ao excluir no servidor")),
+    });
+
+    render(
+      <AppProvider repositoryOverride={repo}>
+        <HomePage />
+      </AppProvider>
+    );
+
+    const activeSection = await screen.findByRole("region", {
+      name: /Compras em andamento/i,
+    });
+    const activeLabel = within(activeSection).getByText(/Bistek/i);
+    const swipeContainer = activeLabel.closest('[role="button"]')!;
+
+    fireEvent.touchStart(swipeContainer, {
+      touches: [{ clientX: 260, clientY: 120 }],
+    });
+    fireEvent.touchMove(swipeContainer, {
+      touches: [{ clientX: 150, clientY: 122 }],
+    });
+    fireEvent.touchEnd(swipeContainer);
+
+    fireEvent.click(screen.getByRole("button", { name: /Excluir Bistek/i }));
+    await screen.findByRole("dialog");
+    fireEvent.click(
+      screen.getByRole("button", { name: /Excluir compra/i })
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/Falha ao excluir no servidor/i);
+  });
 });
+

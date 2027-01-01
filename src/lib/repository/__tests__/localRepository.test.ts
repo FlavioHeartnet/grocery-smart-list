@@ -413,5 +413,78 @@ describe("localRepository", () => {
     expect(item.brand).toHaveLength(100);
     expect(item.rawTranscript).toHaveLength(500);
   });
+
+  it("deletes an active trip along with its items and notifies subscribers", async () => {
+    const household = await repo.ensureUserHousehold(userA);
+    const trip = await repo.createTrip(household.id, {
+      supermarketName: "Angeloni",
+      createdBy: userA.uid,
+    });
+    await repo.addItem(household.id, trip.id, {
+      name: "Azeitona",
+      canonicalName: "Azeitona",
+      quantity: 1,
+      unit: "un",
+      unitPrice: 12.9,
+      inputMethod: "voice",
+      createdBy: userA.uid,
+    });
+
+    const latestTrips: ShoppingTrip[][] = [];
+    const latestItems: ShoppingItem[][] = [];
+    const unsubTrips = repo.subscribeTrips(household.id, (trips) => {
+      latestTrips.push(trips);
+    });
+    const unsubItems = repo.subscribeTripItems(household.id, trip.id, (items) => {
+      latestItems.push(items);
+    });
+
+    expect(latestTrips.at(-1)).toHaveLength(1);
+    expect(latestItems.at(-1)).toHaveLength(1);
+
+    await repo.deleteTrip(household.id, trip.id);
+
+    expect(latestTrips.at(-1)).toHaveLength(0);
+    expect(latestItems.at(-1)).toHaveLength(0);
+
+    // Deleting an already-removed / non-existent trip is a safe no-op
+    await expect(
+      repo.deleteTrip(household.id, "non-existent-trip")
+    ).resolves.toBeUndefined();
+
+    unsubTrips();
+    unsubItems();
+  });
+
+  it("rejects deleting a completed trip and preserves its data", async () => {
+    const household = await repo.ensureUserHousehold(userA);
+    const trip = await repo.createTrip(household.id, {
+      supermarketName: "Carrefour",
+      createdBy: userA.uid,
+    });
+    await repo.addItem(household.id, trip.id, {
+      name: "Arroz 5kg",
+      canonicalName: "Arroz",
+      quantity: 1,
+      unit: "un",
+      unitPrice: 28,
+      inputMethod: "manual",
+      createdBy: userA.uid,
+    });
+    await repo.completeTrip(household.id, trip.id);
+
+    await expect(repo.deleteTrip(household.id, trip.id)).rejects.toThrow(
+      /em andamento/i
+    );
+
+    const tripsSnapshot: ShoppingTrip[][] = [];
+    const unsub = repo.subscribeTrips(household.id, (trips) => {
+      tripsSnapshot.push(trips);
+    });
+    expect(tripsSnapshot.at(-1)).toHaveLength(1);
+    expect(tripsSnapshot.at(-1)?.[0].id).toBe(trip.id);
+    unsub();
+  });
 });
+
 

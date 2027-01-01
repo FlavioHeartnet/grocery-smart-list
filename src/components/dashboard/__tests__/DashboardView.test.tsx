@@ -201,6 +201,7 @@ function buildPopulatedRepository(): GroceryRepository {
     addItem: vi.fn(),
     updateItem: vi.fn(),
     deleteItem: vi.fn(),
+    deleteTrip: vi.fn(),
     completeTrip: vi.fn(),
     subscribeProducts: vi.fn((_id, onChange) => {
       onChange(products);

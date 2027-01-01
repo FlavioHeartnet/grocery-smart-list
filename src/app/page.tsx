@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -12,8 +12,10 @@ import {
   Plus,
   ShoppingBag,
   Store,
+  Trash2,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { SwipeableItemRow } from "@/components/trip/SwipeableItemRow";
 import { useApp } from "@/context/AppContext";
 import { formatBRL, formatDateBR } from "@/lib/normalization";
 import type { ShoppingTrip } from "@/types/grocery";
@@ -45,7 +47,22 @@ function HomeContent() {
   const [supermarketName, setSupermarketName] = useState("");
   const [creating, setCreating] = useState(false);
   const [finalizingId, setFinalizingId] = useState<string | null>(null);
+  const [openSwipeTripId, setOpenSwipeTripId] = useState<string | null>(null);
+  const [pendingDeleteTrip, setPendingDeleteTrip] =
+    useState<ShoppingTrip | null>(null);
+  const [deletingTripId, setDeletingTripId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!pendingDeleteTrip) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !deletingTripId) {
+        setPendingDeleteTrip(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [pendingDeleteTrip, deletingTripId]);
 
   const recentSupermarkets = useMemo(() => {
     const seen = new Set<string>();
@@ -116,6 +133,29 @@ function HomeContent() {
       );
     } finally {
       setFinalizingId(null);
+    }
+  };
+
+  const handleConfirmDeleteTrip = async () => {
+    if (!household || !pendingDeleteTrip || deletingTripId) return;
+    const tripToDelete = pendingDeleteTrip;
+    setDeletingTripId(tripToDelete.id);
+    setErrorMessage(null);
+    try {
+      await repository.deleteTrip(household.id, tripToDelete.id);
+      setPendingDeleteTrip(null);
+      setOpenSwipeTripId((current) =>
+        current === tripToDelete.id ? null : current
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível excluir a compra."
+      );
+      setPendingDeleteTrip(null);
+    } finally {
+      setDeletingTripId(null);
     }
   };
 
@@ -264,47 +304,67 @@ function HomeContent() {
 
       {/* Active Trips */}
       {activeTrips.length > 0 && (
-        <section className="space-y-2.5">
+        <section
+          aria-label="Compras em andamento"
+          className="space-y-2.5"
+        >
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
               Em andamento ({activeTrips.length})
             </h3>
           </div>
           <div className="space-y-2.5">
-            {activeTrips.map((trip) => (
-              <Link
-                key={trip.id}
-                href={`/trips/${trip.id}`}
-                className="flex min-h-[72px] items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-white p-4 shadow-xs transition hover:border-emerald-400 active:scale-[0.99]"
-              >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="truncate text-base font-bold text-slate-900">
-                      {trip.supermarketName || "Compra em aberto"}
-                    </span>
-                    <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                      Ativa
-                    </span>
-                  </div>
-                  <p className="flex items-center gap-1.5 text-xs text-slate-500">
-                    <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{formatDateBR(trip.startedAt)}</span>
-                    <span>•</span>
-                    <span>{formatItemCount(trip.itemCount)}</span>
-                  </p>
-                </div>
+            {activeTrips.map((trip) => {
+              const tripLabel = trip.supermarketName || "Compra em aberto";
+              return (
+                <div
+                  key={trip.id}
+                  className="overflow-hidden rounded-2xl border border-emerald-200 bg-white shadow-xs transition hover:border-emerald-400"
+                >
+                  <SwipeableItemRow
+                    isOpen={openSwipeTripId === trip.id}
+                    onOpenChange={(open) =>
+                      setOpenSwipeTripId(open ? trip.id : null)
+                    }
+                    onDelete={() => setPendingDeleteTrip(trip)}
+                    onTap={() => router.push(`/trips/${trip.id}`)}
+                    itemName={tripLabel}
+                  >
+                    <div className="flex min-h-[72px] items-center justify-between gap-3 bg-white p-4 active:bg-slate-50">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate text-base font-bold text-slate-900">
+                            {tripLabel}
+                          </span>
+                          <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                            Ativa
+                          </span>
+                        </div>
+                        <p className="flex items-center gap-1.5 text-xs text-slate-500">
+                          <Calendar
+                            className="h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                          <span>{formatDateBR(trip.startedAt)}</span>
+                          <span>•</span>
+                          <span>{formatItemCount(trip.itemCount)}</span>
+                        </p>
+                      </div>
 
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <span className="text-base font-bold text-emerald-700">
-                    {formatBRL(trip.totalAmount)}
-                  </span>
-                  <ChevronRight
-                    className="h-5 w-5 text-slate-400"
-                    aria-hidden="true"
-                  />
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <span className="text-base font-bold text-emerald-700">
+                          {formatBRL(trip.totalAmount)}
+                        </span>
+                        <ChevronRight
+                          className="h-5 w-5 text-slate-400"
+                          aria-hidden="true"
+                        />
+                      </div>
+                    </div>
+                  </SwipeableItemRow>
                 </div>
-              </Link>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
@@ -404,6 +464,72 @@ function HomeContent() {
           </div>
         )}
       </section>
+
+      {/* Delete Active Trip Confirmation Modal */}
+      {pendingDeleteTrip && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 px-4 backdrop-blur-[1px]"
+          onClick={() => {
+            if (!deletingTripId) setPendingDeleteTrip(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-trip-title"
+            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
+                <Trash2 className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <h2
+                  id="delete-trip-title"
+                  className="text-base font-bold text-slate-900"
+                >
+                  Excluir compra em andamento?
+                </h2>
+                <p className="text-sm text-slate-600">
+                  <span className="font-semibold text-slate-800">
+                    {pendingDeleteTrip.supermarketName || "Compra em aberto"}
+                  </span>{" "}
+                  • {formatItemCount(pendingDeleteTrip.itemCount)} serão
+                  removidos permanentemente.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                disabled={Boolean(deletingTripId)}
+                onClick={() => setPendingDeleteTrip(null)}
+                className="flex min-h-11 items-center justify-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(deletingTripId)}
+                onClick={() => void handleConfirmDeleteTrip()}
+                className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white shadow-xs transition hover:bg-rose-700 active:scale-[0.99] disabled:opacity-60"
+              >
+                {deletingTripId === pendingDeleteTrip.id ? (
+                  <Loader2
+                    className="h-4 w-4 animate-spin"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                )}
+                Excluir compra
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

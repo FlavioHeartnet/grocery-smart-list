@@ -102,6 +102,7 @@ export interface GroceryRepository {
     updates: UpdateItemInput
   ): Promise<ShoppingItem>;
   deleteItem(householdId: string, tripId: string, itemId: string): Promise<void>;
+  deleteTrip(householdId: string, tripId: string): Promise<void>;
   completeTrip(householdId: string, tripId: string): Promise<ShoppingTrip>;
   subscribeProducts(
     householdId: string,

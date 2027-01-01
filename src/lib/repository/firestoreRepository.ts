@@ -1049,6 +1049,56 @@ export const firestoreRepository: GroceryRepository = {
     await commitOfflineSafe(batch.commit());
   },
 
+  async deleteTrip(householdId: string, tripId: string): Promise<void> {
+    const db = requireDb();
+    const tripRef = doc(db, "households", householdId, "trips", tripId);
+    const itemsCollection = collection(
+      db,
+      "households",
+      householdId,
+      "trips",
+      tripId,
+      "items"
+    );
+
+    const [tripSnap, itemsSnap] = await Promise.all([
+      getDoc(tripRef),
+      getDocs(itemsCollection),
+    ]);
+
+    if (!tripSnap.exists()) {
+      return;
+    }
+
+    const existingTrip = tripSnap.data() as Omit<ShoppingTrip, "id">;
+    if (existingTrip.status !== "active") {
+      throw new Error("Apenas compras em andamento podem ser excluídas.");
+    }
+
+    // Firestore batch limit is 500 ops; chunk item deletes cleanly and delete trip in final batch
+    const BATCH_LIMIT = 450;
+    const itemDocs = itemsSnap.docs;
+
+    for (let i = 0; i < itemDocs.length; i += BATCH_LIMIT) {
+      const chunk = itemDocs.slice(i, i + BATCH_LIMIT);
+      const isLastChunk = i + BATCH_LIMIT >= itemDocs.length;
+      const batch = writeBatch(db);
+      for (const itemDoc of chunk) {
+        batch.delete(itemDoc.ref);
+      }
+      if (isLastChunk) {
+        batch.delete(tripRef);
+      }
+      await commitOfflineSafe(batch.commit());
+    }
+
+    if (itemDocs.length === 0) {
+      const batch = writeBatch(db);
+      batch.delete(tripRef);
+      await commitOfflineSafe(batch.commit());
+    }
+  },
+
   async completeTrip(
     householdId: string,
     tripId: string
