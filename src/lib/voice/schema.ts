@@ -21,8 +21,8 @@ export const normalizedUnitSchema: z.ZodType<NormalizedUnit> = z.enum([
 ]);
 
 export const existingProductRefSchema = z.object({
-  canonicalKey: z.string().min(1),
-  canonicalName: z.string().min(1),
+  canonicalKey: z.string().min(1).max(120),
+  canonicalName: z.string().min(1).max(200),
 });
 
 export type ExistingProductRef = z.infer<typeof existingProductRefSchema>;

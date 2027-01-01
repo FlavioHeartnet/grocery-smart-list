@@ -241,7 +241,7 @@ describe("Active Shopping List Flow", () => {
     expect(screen.getAllByText(/3,49/).length).toBeGreaterThanOrEqual(2);
   });
 
-  it("marks trip completed when tapping Finalizar compra and shows completed banner + Phase 2 OCR card", async () => {
+  it("marks trip completed when tapping Finalizar compra and shows completed banner + Conferir nota CTA", async () => {
     const { repo } = await setupTripHarness("test-complete-trip");
 
     render(
@@ -262,9 +262,11 @@ describe("Active Shopping List Flow", () => {
     });
 
     expect(
-      screen.getByText(/Conferir com Nota Fiscal \(OCR\)/i)
+      screen.getByText(/Conferir com Nota Fiscal/i)
     ).toBeInTheDocument();
-    expect(screen.getByText(/Em breve · Fase 2/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Conferir nota/i })
+    ).toBeInTheDocument();
   });
 
   it("supports swipe-left to delete an item with Undo restoration", async () => {

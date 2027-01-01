@@ -343,37 +343,64 @@ function HomeContent() {
           </div>
         ) : (
           <div className="space-y-2">
-            {completedTrips.map((trip) => (
-              <Link
-                key={trip.id}
-                href={`/trips/${trip.id}`}
-                className="flex min-h-[68px] items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs transition hover:border-slate-300 active:scale-[0.99]"
-              >
-                <div className="min-w-0 space-y-1">
-                  <p className="truncate text-sm font-bold text-slate-900">
-                    {trip.supermarketName || "Compra sem mercado"}
-                  </p>
-                  <p className="flex items-center gap-1.5 text-xs text-slate-500">
-                    <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>
-                      {formatDateBR(trip.completedAt ?? trip.startedAt)}
-                    </span>
-                    <span>•</span>
-                    <span>{formatItemCount(trip.itemCount)}</span>
-                  </p>
-                </div>
+            {completedTrips.map((trip) => {
+              const recStatus = trip.receiptReconciliation?.status;
+              const recBadge =
+                recStatus === "matched" || recStatus === "applied"
+                  ? {
+                      label: "Nota conferida",
+                      className:
+                        "border-emerald-200 bg-emerald-50 text-emerald-700",
+                    }
+                  : recStatus === "discrepancies"
+                    ? {
+                        label: "Divergência na nota",
+                        className:
+                          "border-amber-200 bg-amber-50 text-amber-800",
+                      }
+                    : null;
 
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <span className="text-sm font-bold text-slate-900">
-                    {formatBRL(trip.totalAmount)}
-                  </span>
-                  <ChevronRight
-                    className="h-4 w-4 text-slate-400"
-                    aria-hidden="true"
-                  />
-                </div>
-              </Link>
-            ))}
+              return (
+                <Link
+                  key={trip.id}
+                  href={`/trips/${trip.id}`}
+                  className="flex min-h-[68px] items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs transition hover:border-slate-300 active:scale-[0.99]"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="truncate text-sm font-bold text-slate-900">
+                        {trip.supermarketName || "Compra sem mercado"}
+                      </p>
+                      {recBadge && (
+                        <span
+                          className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${recBadge.className}`}
+                        >
+                          {recBadge.label}
+                        </span>
+                      )}
+                    </div>
+                    <p className="flex items-center gap-1.5 text-xs text-slate-500">
+                      <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        {formatDateBR(trip.completedAt ?? trip.startedAt)}
+                      </span>
+                      <span>•</span>
+                      <span>{formatItemCount(trip.itemCount)}</span>
+                    </p>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span className="text-sm font-bold text-slate-900">
+                      {formatBRL(trip.totalAmount)}
+                    </span>
+                    <ChevronRight
+                      className="h-4 w-4 text-slate-400"
+                      aria-hidden="true"
+                    />
+                  </div>
+                </Link>
+              );
+            })}
           </div>
         )}
       </section>

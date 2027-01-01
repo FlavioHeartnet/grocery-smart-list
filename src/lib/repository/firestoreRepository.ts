@@ -48,10 +48,12 @@ const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const MAX_BATCH_OPS = 450;
 
 const MAX_NAME_LEN = 200;
+const MAX_CANONICAL_KEY_LEN = 120;
 const MAX_CANONICAL_NAME_LEN = 200;
 const MAX_BRAND_LEN = 100;
 const MAX_RAW_TRANSCRIPT_LEN = 500;
 const MAX_SUPERMARKET_NAME_LEN = 120;
+const MAX_UNIT_PRICE = 1_000_000;
 
 function roundCurrency(value: number): number {
   return Math.round(value * 100) / 100;
@@ -200,7 +202,7 @@ function resolveItemPrices(
     quantity: safeQuantity,
     unitPrice: resolvedUnitPrice,
     totalPrice: resolvedTotal,
-    normalizedUnitPrice,
+    normalizedUnitPrice: Math.min(normalizedUnitPrice, MAX_UNIT_PRICE),
     normalizedUnit,
   };
 }
@@ -753,7 +755,7 @@ export const firestoreRepository: GroceryRepository = {
     );
     const canonicalKey = clampStr(
       input.canonicalKey?.trim() || slugifyCanonicalKey(canonicalName) || "item",
-      MAX_CANONICAL_NAME_LEN
+      MAX_CANONICAL_KEY_LEN
     );
     const trimmedBrand = input.brand
       ? clampStr(input.brand.trim(), MAX_BRAND_LEN)
@@ -873,14 +875,14 @@ export const firestoreRepository: GroceryRepository = {
             updates.canonicalKey.trim() ||
               slugifyCanonicalKey(nextCanonicalName) ||
               "item",
-            MAX_CANONICAL_NAME_LEN
+            MAX_CANONICAL_KEY_LEN
           )
         : updates.canonicalName !== undefined ||
             (updates.name !== undefined &&
               existing.canonicalName === existing.name)
           ? clampStr(
               slugifyCanonicalKey(nextCanonicalName) || "item",
-              MAX_CANONICAL_NAME_LEN
+              MAX_CANONICAL_KEY_LEN
             )
           : existing.canonicalKey;
 
