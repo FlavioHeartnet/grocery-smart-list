@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { ServiceWorkerRegister } from "@/components/pwa/ServiceWorkerRegister";
+import { SplashScreen } from "@/components/pwa/SplashScreen";
 import { AppProvider } from "@/context/AppContext";
 import { getFirebaseConfigFromEnv } from "@/lib/firebase/config";
 import "./globals.css";
@@ -44,6 +45,7 @@ export default function RootLayout({
   return (
     <html lang="pt-BR">
       <body className="antialiased bg-slate-50 text-slate-900">
+        <SplashScreen />
         <ServiceWorkerRegister />
         <AppProvider firebaseConfig={firebaseConfig}>{children}</AppProvider>
       </body>
