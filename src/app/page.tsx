@@ -3,22 +3,15 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  AlertTriangle,
-  Calendar,
-  CheckCircle2,
-  ChevronRight,
-  Loader2,
-  Plus,
-  ShoppingBag,
-  Store,
-  Trash2,
-} from "lucide-react";
+import { ChevronRight, Loader2, ReceiptText, Store, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { SwipeableItemRow } from "@/components/trip/SwipeableItemRow";
+import { Price } from "@/components/ui/Price";
+import { Sheet } from "@/components/ui/Sheet";
 import { useApp } from "@/context/AppContext";
-import { formatBRL, formatDateBR } from "@/lib/normalization";
-import type { ShoppingTrip } from "@/types/grocery";
+import { formatItemCount } from "@/lib/format";
+import { formatDateBR } from "@/lib/normalization";
+import type { ShoppingItem, ShoppingTrip } from "@/types/grocery";
 
 function isFromPreviousCalendarDay(
   isoDate: string,
@@ -36,13 +29,9 @@ function isFromPreviousCalendarDay(
   return parsed.getTime() < startOfToday.getTime();
 }
 
-function formatItemCount(count: number): string {
-  return count === 1 ? "1 item" : `${count} itens`;
-}
-
 function HomeContent() {
   const router = useRouter();
-  const { user, household, trips, repository } = useApp();
+  const { user, household, trips, repository, isDemoMode } = useApp();
 
   const [supermarketName, setSupermarketName] = useState("");
   const [creating, setCreating] = useState(false);
@@ -52,17 +41,9 @@ function HomeContent() {
     useState<ShoppingTrip | null>(null);
   const [deletingTripId, setDeletingTripId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!pendingDeleteTrip) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !deletingTripId) {
-        setPendingDeleteTrip(null);
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [pendingDeleteTrip, deletingTripId]);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [staleTripItems, setStaleTripItems] = useState<ShoppingItem[]>([]);
+  const [confirmingFinalize, setConfirmingFinalize] = useState(false);
 
   const recentSupermarkets = useMemo(() => {
     const seen = new Set<string>();
@@ -95,12 +76,34 @@ function HomeContent() {
     [activeTrips]
   );
 
+  // Loaded ahead of the tap so the unpriced warning never delays finalizing: if
+  // the items cannot be read, the button still works, just without the warning.
+  const staleTripId = staleActiveTrip?.id;
+  useEffect(() => {
+    setStaleTripItems([]);
+    setConfirmingFinalize(false);
+    if (!household?.id || !staleTripId) return;
+    return repository.subscribeTripItems(
+      household.id,
+      staleTripId,
+      setStaleTripItems,
+      (err) => console.error("Failed to read the open trip's items:", err)
+    );
+  }, [household?.id, repository, staleTripId]);
+
+  const staleUnpricedItems = staleTripItems.filter(
+    (item) => !(item.totalPrice > 0)
+  );
+
+  // The reminder already shows the stale trip, so the list does not repeat it.
+  const otherActiveTrips = activeTrips.filter((t) => t !== staleActiveTrip);
+
   const handleCreateTrip = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!household || !user || creating) return;
 
     setCreating(true);
-    setErrorMessage(null);
+    setCreateError(null);
     try {
       const trimmed = supermarketName.trim();
       const trip = await repository.createTrip(household.id, {
@@ -110,7 +113,7 @@ function HomeContent() {
       setSupermarketName("");
       router.push(`/trips/${trip.id}`);
     } catch (err) {
-      setErrorMessage(
+      setCreateError(
         err instanceof Error
           ? err.message
           : "Não foi possível iniciar a compra."
@@ -133,6 +136,7 @@ function HomeContent() {
       );
     } finally {
       setFinalizingId(null);
+      setConfirmingFinalize(false);
     }
   };
 
@@ -160,353 +164,331 @@ function HomeContent() {
   };
 
   return (
-    <div className="space-y-5">
-      {/* Previous-day active trip reminder banner */}
+    <div className="space-y-7">
+      {errorMessage && (
+        <p role="alert" className="note note-error">
+          {errorMessage}
+        </p>
+      )}
+
       {staleActiveTrip && (
         <section
-          role="region"
           aria-label="Compra em aberto de dia anterior"
-          className="rounded-2xl border border-amber-300 bg-amber-50 p-4 shadow-xs space-y-3"
+          className="card p-5"
         >
-          <div className="flex items-start gap-3">
-            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
-              <AlertTriangle className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-bold text-amber-950">
-                Você tem uma compra em aberto
+          <p className="tag-missing">
+            Ficou aberta desde {formatDateBR(staleActiveTrip.startedAt)}
+          </p>
+          <div className="mt-3 flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
+            <div className="min-w-0">
+              <p className="title-md">
+                {staleActiveTrip.supermarketName || "Compra sem mercado"}
               </p>
-              <p className="mt-0.5 text-xs text-amber-900/90">
-                <span className="font-semibold">
-                  {staleActiveTrip.supermarketName || "Supermercado não informado"}
-                </span>{" "}
-                • iniciada em {formatDateBR(staleActiveTrip.startedAt)} •{" "}
-                {formatItemCount(staleActiveTrip.itemCount)} (
-                {formatBRL(staleActiveTrip.totalAmount)})
+              <p className="meta">
+                {formatItemCount(staleActiveTrip.itemCount)}
+                {staleUnpricedItems.length > 0 && (
+                  <span className="font-semibold text-rose-700">
+                    , {staleUnpricedItems.length} sem preço
+                  </span>
+                )}
               </p>
             </div>
+            <Price value={staleActiveTrip.totalAmount} className="text-[1.75rem]" />
           </div>
-
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="mt-4 grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() => router.push(`/trips/${staleActiveTrip.id}`)}
-              className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-3 text-sm font-semibold text-white shadow-xs transition hover:bg-amber-700 active:scale-[0.99]"
+              className="btn btn-primary"
             >
               Continuar
             </button>
             <button
               type="button"
-              onClick={() => void handleFinalizeStaleTrip(staleActiveTrip.id)}
+              onClick={() => {
+                if (staleUnpricedItems.length > 0) setConfirmingFinalize(true);
+                else void handleFinalizeStaleTrip(staleActiveTrip.id);
+              }}
               disabled={finalizingId === staleActiveTrip.id}
-              className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-white px-3 text-sm font-semibold text-amber-900 transition hover:bg-amber-100/60 active:scale-[0.99] disabled:opacity-60"
+              className="btn btn-outline"
             >
-              {finalizingId === staleActiveTrip.id ? (
+              {finalizingId === staleActiveTrip.id && (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
               )}
               Finalizar
             </button>
           </div>
+          <button
+            type="button"
+            onClick={() => setPendingDeleteTrip(staleActiveTrip)}
+            className="btn btn-text btn-text-danger mt-1 -mb-2 w-full"
+          >
+            Apagar
+          </button>
         </section>
       )}
 
-      {/* Prominent Nova Compra card */}
-      <section className="rounded-2xl border border-emerald-200/80 bg-white p-5 shadow-sm space-y-4">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-            <ShoppingBag className="h-5 w-5" aria-hidden="true" />
-          </div>
-          <div>
-            <h2 className="text-lg font-bold text-slate-900">Nova Compra</h2>
-            <p className="text-xs text-slate-500">
-              Adicione itens falando ou digitando, mesmo sem internet.
-            </p>
-          </div>
+      {otherActiveTrips.length > 0 && (
+        <section aria-label="Compras em andamento">
+          <h2 className="title-md mb-3">Em andamento</h2>
+          <ul className="space-y-3">
+            {otherActiveTrips.map((trip) => {
+              const tripLabel = trip.supermarketName || "Compra sem mercado";
+              return (
+                <li
+                  key={trip.id}
+                  className="card flex items-stretch overflow-hidden"
+                >
+                  <div className="min-w-0 flex-1">
+                    <SwipeableItemRow
+                      isOpen={openSwipeTripId === trip.id}
+                      onOpenChange={(open) =>
+                        setOpenSwipeTripId(open ? trip.id : null)
+                      }
+                      onDelete={() => setPendingDeleteTrip(trip)}
+                      onTap={() => router.push(`/trips/${trip.id}`)}
+                      itemName={tripLabel}
+                    >
+                      <div className="flex items-start gap-3 bg-white py-4 pl-4">
+                        <span
+                          className="tile bg-amber-400"
+                          aria-hidden="true"
+                        >
+                          <Store className="h-5.5 w-5.5" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-semibold">
+                            {tripLabel}
+                          </p>
+                          <p className="meta">
+                            {formatItemCount(trip.itemCount)}, desde{" "}
+                            {formatDateBR(trip.startedAt)}
+                          </p>
+                          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                            <Price
+                              value={trip.totalAmount}
+                              className="text-2xl"
+                            />
+                            <span className="inline-flex items-center text-sm font-semibold text-blue-700">
+                              Continuar
+                              <ChevronRight
+                                className="h-4 w-4"
+                                aria-hidden="true"
+                              />
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </SwipeableItemRow>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPendingDeleteTrip(trip)}
+                    aria-label={`Apagar ${tripLabel}`}
+                    className="flex w-14 shrink-0 items-center justify-center text-slate-500 focus-visible:-outline-offset-4"
+                  >
+                    <Trash2 className="h-5 w-5" aria-hidden="true" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
+      <form onSubmit={handleCreateTrip} className="card space-y-4 p-5">
+        <div>
+          <label htmlFor="supermarket-input" className="title-md mb-2 block">
+            Em qual mercado você está?
+          </label>
+          <input
+            id="supermarket-input"
+            type="text"
+            autoComplete="off"
+            value={supermarketName}
+            onChange={(e) => setSupermarketName(e.target.value)}
+            placeholder="Ex.: Atacadão, Carrefour..."
+            className="field"
+          />
         </div>
 
-        <form onSubmit={handleCreateTrip} className="space-y-3.5">
-          <div className="space-y-1.5">
-            <label
-              htmlFor="supermarket-input"
-              className="block text-sm font-medium text-slate-700"
-            >
-              Supermercado (opcional)
-            </label>
-            <div className="relative">
-              <Store
-                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-                aria-hidden="true"
-              />
-              <input
-                id="supermarket-input"
-                type="text"
-                value={supermarketName}
-                onChange={(e) => setSupermarketName(e.target.value)}
-                placeholder="Ex.: Atacadão, Carrefour..."
-                className="min-h-12 w-full rounded-xl border border-slate-300 bg-slate-50/50 pl-10 pr-3.5 text-base text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
-              />
-            </div>
-          </div>
-
-          {recentSupermarkets.length > 0 && (
-            <div className="space-y-1.5">
-              <p className="text-xs font-medium text-slate-500">
-                Supermercados recentes
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {recentSupermarkets.map((market) => {
-                  const isSelected =
-                    supermarketName.trim().toLowerCase() ===
-                    market.toLowerCase();
-                  return (
-                    <button
-                      key={market}
-                      type="button"
-                      onClick={() =>
-                        setSupermarketName(isSelected ? "" : market)
-                      }
-                      className={`min-h-9 rounded-full border px-3.5 text-xs font-semibold transition ${
-                        isSelected
-                          ? "border-emerald-600 bg-emerald-600 text-white"
-                          : "border-slate-200 bg-slate-50 text-slate-700 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800"
-                      }`}
-                    >
-                      {market}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {errorMessage && (
-            <p role="alert" className="text-sm font-medium text-rose-600">
-              {errorMessage}
-            </p>
-          )}
-
-          <button
-            type="submit"
-            disabled={creating || !household}
-            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-base font-semibold text-white shadow-sm shadow-emerald-600/20 transition hover:bg-emerald-700 active:scale-[0.99] disabled:opacity-60"
-          >
-            {creating ? (
-              <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
-            ) : (
-              <Plus className="h-5 w-5" aria-hidden="true" />
-            )}
-            Nova Compra
-          </button>
-        </form>
-      </section>
-
-      {/* Active Trips */}
-      {activeTrips.length > 0 && (
-        <section
-          aria-label="Compras em andamento"
-          className="space-y-2.5"
-        >
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
-              Em andamento ({activeTrips.length})
-            </h3>
-          </div>
-          <div className="space-y-2.5">
-            {activeTrips.map((trip) => {
-              const tripLabel = trip.supermarketName || "Compra em aberto";
+        {recentSupermarkets.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {recentSupermarkets.map((market) => {
+              const isSelected =
+                supermarketName.trim().toLowerCase() === market.toLowerCase();
               return (
-                <div
-                  key={trip.id}
-                  className="overflow-hidden rounded-2xl border border-emerald-200 bg-white shadow-xs transition hover:border-emerald-400"
+                <button
+                  key={market}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => setSupermarketName(isSelected ? "" : market)}
+                  className="choice"
                 >
-                  <SwipeableItemRow
-                    isOpen={openSwipeTripId === trip.id}
-                    onOpenChange={(open) =>
-                      setOpenSwipeTripId(open ? trip.id : null)
-                    }
-                    onDelete={() => setPendingDeleteTrip(trip)}
-                    onTap={() => router.push(`/trips/${trip.id}`)}
-                    itemName={tripLabel}
-                  >
-                    <div className="flex min-h-[72px] items-center justify-between gap-3 bg-white p-4 active:bg-slate-50">
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="truncate text-base font-bold text-slate-900">
-                            {tripLabel}
-                          </span>
-                          <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                            Ativa
-                          </span>
-                        </div>
-                        <p className="flex items-center gap-1.5 text-xs text-slate-500">
-                          <Calendar
-                            className="h-3.5 w-3.5"
-                            aria-hidden="true"
-                          />
-                          <span>{formatDateBR(trip.startedAt)}</span>
-                          <span>•</span>
-                          <span>{formatItemCount(trip.itemCount)}</span>
-                        </p>
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <span className="text-base font-bold text-emerald-700">
-                          {formatBRL(trip.totalAmount)}
-                        </span>
-                        <ChevronRight
-                          className="h-5 w-5 text-slate-400"
-                          aria-hidden="true"
-                        />
-                      </div>
-                    </div>
-                  </SwipeableItemRow>
-                </div>
+                  {market}
+                </button>
               );
             })}
           </div>
-        </section>
-      )}
+        )}
 
-      {/* Completed Trips */}
-      <section className="space-y-2.5">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">
-            Compras recentes
-          </h3>
+        {createError && (
+          <p role="alert" className="note note-error">
+            {createError}
+          </p>
+        )}
+
+        <button
+          type="submit"
+          disabled={creating || !household}
+          className={`btn min-h-14 w-full ${
+            activeTrips.length > 0 ? "btn-dark" : "btn-primary"
+          }`}
+        >
+          {creating && (
+            <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+          )}
+          Nova compra
+        </button>
+        <p className="meta">O mercado é opcional. Dá para informar depois.</p>
+      </form>
+
+      <section>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="title-md">Compras recentes</h2>
           {completedTrips.length > 0 && (
-            <Link
-              href="/dashboard"
-              className="text-xs font-semibold text-emerald-700 hover:underline"
-            >
-              Ver dashboard
+            <Link href="/dashboard" className="btn btn-text -mr-2">
+              Ver gastos
             </Link>
           )}
         </div>
 
         {completedTrips.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white/70 p-6 text-center space-y-2">
-            <p className="text-sm font-semibold text-slate-700">
-              Nenhuma compra finalizada ainda
-            </p>
-            <p className="text-xs text-slate-500">
-              Comece uma nova compra acima ou carregue dados de exemplo na aba{" "}
-              <Link
-                href="/household"
-                className="font-semibold text-emerald-700 underline"
-              >
-                Família
-              </Link>
-              .
-            </p>
-          </div>
+          <p className="card mt-3 p-5 text-slate-500">
+            Nenhuma ainda. Quando você finalizar a primeira, ela aparece aqui.
+            {isDemoMode && (
+              <>
+                {" "}
+                Para ver o app cheio, carregue os dados de exemplo em{" "}
+                <Link
+                  href="/household"
+                  className="font-semibold text-blue-700 underline underline-offset-4"
+                >
+                  Família
+                </Link>
+                .
+              </>
+            )}
+          </p>
         ) : (
-          <div className="space-y-2">
+          <ul className="card ruled mt-2 overflow-hidden">
             {completedTrips.map((trip) => {
               const recStatus = trip.receiptReconciliation?.status;
-              const recBadge =
-                recStatus === "matched" || recStatus === "applied"
-                  ? {
-                      label: "Nota conferida",
-                      className:
-                        "border-emerald-200 bg-emerald-50 text-emerald-700",
-                    }
-                  : recStatus === "discrepancies"
-                    ? {
-                        label: "Divergência na nota",
-                        className:
-                          "border-amber-200 bg-amber-50 text-amber-800",
-                      }
-                    : null;
-
               return (
-                <Link
-                  key={trip.id}
-                  href={`/trips/${trip.id}`}
-                  className="flex min-h-[68px] items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs transition hover:border-slate-300 active:scale-[0.99]"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <p className="truncate text-sm font-bold text-slate-900">
+                <li key={trip.id}>
+                  <Link
+                    href={`/trips/${trip.id}`}
+                    className="flex min-h-18 items-center gap-3 px-4 py-3 active:bg-slate-100 focus-visible:-outline-offset-4"
+                  >
+                    <span
+                      className="tile bg-slate-100 text-slate-500"
+                      aria-hidden="true"
+                    >
+                      <ReceiptText className="h-5.5 w-5.5" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold">
                         {trip.supermarketName || "Compra sem mercado"}
                       </p>
-                      {recBadge && (
-                        <span
-                          className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${recBadge.className}`}
-                        >
-                          {recBadge.label}
-                        </span>
+                      <p className="meta">
+                        {formatDateBR(trip.completedAt ?? trip.startedAt)},{" "}
+                        {formatItemCount(trip.itemCount)}
+                      </p>
+                      {(recStatus === "matched" || recStatus === "applied") && (
+                        <p className="text-xs font-semibold text-emerald-700">
+                          Nota conferida
+                        </p>
+                      )}
+                      {recStatus === "discrepancies" && (
+                        <p className="text-xs font-semibold text-rose-700">
+                          Divergência na nota
+                        </p>
                       )}
                     </div>
-                    <p className="flex items-center gap-1.5 text-xs text-slate-500">
-                      <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>
-                        {formatDateBR(trip.completedAt ?? trip.startedAt)}
-                      </span>
-                      <span>•</span>
-                      <span>{formatItemCount(trip.itemCount)}</span>
-                    </p>
-                  </div>
-
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <span className="text-sm font-bold text-slate-900">
-                      {formatBRL(trip.totalAmount)}
-                    </span>
-                    <ChevronRight
-                      className="h-4 w-4 text-slate-400"
-                      aria-hidden="true"
-                    />
-                  </div>
-                </Link>
+                    <Price value={trip.totalAmount} className="text-xl" />
+                  </Link>
+                </li>
               );
             })}
-          </div>
+          </ul>
         )}
       </section>
 
-      {/* Delete Active Trip Confirmation Modal */}
-      {pendingDeleteTrip && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 px-4 backdrop-blur-[1px]"
-          onClick={() => {
-            if (!deletingTripId) setPendingDeleteTrip(null);
-          }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-trip-title"
-            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600">
-                <Trash2 className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <div className="min-w-0 space-y-1">
-                <h2
-                  id="delete-trip-title"
-                  className="text-base font-bold text-slate-900"
-                >
-                  Excluir compra em andamento?
-                </h2>
-                <p className="text-sm text-slate-600">
-                  <span className="font-semibold text-slate-800">
-                    {pendingDeleteTrip.supermarketName || "Compra em aberto"}
-                  </span>{" "}
-                  • {formatItemCount(pendingDeleteTrip.itemCount)} serão
-                  removidos permanentemente.
-                </p>
-              </div>
+      {confirmingFinalize && staleActiveTrip && staleUnpricedItems.length > 0 && (
+        <Sheet
+          titleId="finalize-unpriced-title"
+          title={
+            staleUnpricedItems.length === 1
+              ? "Falta o preço de 1 item"
+              : `Falta o preço de ${staleUnpricedItems.length} itens`
+          }
+          description={`${
+            staleUnpricedItems.length === 1 ? "Ele fica" : "Eles ficam"
+          } fora do total da compra.`}
+          dismissible={!finalizingId}
+          onClose={() => setConfirmingFinalize(false)}
+          footer={
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                disabled={Boolean(finalizingId)}
+                onClick={() => router.push(`/trips/${staleActiveTrip.id}`)}
+                className="btn btn-primary"
+              >
+                Abrir e completar preços
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(finalizingId)}
+                onClick={() =>
+                  void handleFinalizeStaleTrip(staleActiveTrip.id)
+                }
+                className="btn btn-text"
+              >
+                {finalizingId === staleActiveTrip.id && (
+                  <Loader2
+                    className="h-4 w-4 animate-spin"
+                    aria-hidden="true"
+                  />
+                )}
+                Finalizar mesmo assim
+              </button>
             </div>
+          }
+        >
+          <ul className="ruled">
+            {staleUnpricedItems.map((item) => (
+              <li key={item.id} className="py-2.5 font-semibold">
+                {item.name}
+              </li>
+            ))}
+          </ul>
+        </Sheet>
+      )}
 
-            <div className="grid grid-cols-2 gap-2.5">
+      {pendingDeleteTrip && (
+        <Sheet
+          titleId="delete-trip-title"
+          title="Excluir compra em andamento?"
+          dismissible={!deletingTripId}
+          onClose={() => setPendingDeleteTrip(null)}
+          footer={
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 disabled={Boolean(deletingTripId)}
                 onClick={() => setPendingDeleteTrip(null)}
-                className="flex min-h-11 items-center justify-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
+                className="btn btn-outline"
               >
                 Cancelar
               </button>
@@ -514,21 +496,27 @@ function HomeContent() {
                 type="button"
                 disabled={Boolean(deletingTripId)}
                 onClick={() => void handleConfirmDeleteTrip()}
-                className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 text-sm font-semibold text-white shadow-xs transition hover:bg-rose-700 active:scale-[0.99] disabled:opacity-60"
+                className="btn btn-danger"
               >
-                {deletingTripId === pendingDeleteTrip.id ? (
+                {deletingTripId === pendingDeleteTrip.id && (
                   <Loader2
                     className="h-4 w-4 animate-spin"
                     aria-hidden="true"
                   />
-                ) : (
-                  <Trash2 className="h-4 w-4" aria-hidden="true" />
                 )}
                 Excluir compra
               </button>
             </div>
-          </div>
-        </div>
+          }
+        >
+          <p>
+            <strong>
+              {pendingDeleteTrip.supermarketName || "Compra sem mercado"}
+            </strong>
+            , com {formatItemCount(pendingDeleteTrip.itemCount)}, será apagada
+            para todo o grupo. Não dá para desfazer.
+          </p>
+        </Sheet>
       )}
     </div>
   );

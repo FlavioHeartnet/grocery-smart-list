@@ -2,8 +2,12 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
+import { SPLASH_STORAGE_KEY } from "@/lib/splash";
 
-export const SPLASH_STORAGE_KEY = "grocery_splash_shown";
+export { SPLASH_STORAGE_KEY };
+
+/** When the finished screen starts to leave; it is complete at about 1.15s. */
+const EXIT_AT = 2.1;
 
 // Exact path lengths for the icon.svg cart strokes (computed for SSR/jsdom safety)
 const HANDLE_PATH_LENGTH = 56;
@@ -266,7 +270,7 @@ export function SplashScreen() {
           progressFillRef.current,
           {
             scaleX: 1,
-            duration: 1.25,
+            duration: 1.9,
             ease: "power2.inOut",
           },
           0.12
@@ -280,7 +284,7 @@ export function SplashScreen() {
             duration: 0.32,
             ease: "power2.in",
           },
-          1.38
+          EXIT_AT
         )
         .to(
           rootRef.current,
@@ -289,7 +293,7 @@ export function SplashScreen() {
             duration: 0.34,
             ease: "power2.inOut",
           },
-          1.38
+          EXIT_AT
         );
     }, rootRef);
 
@@ -309,38 +313,32 @@ export function SplashScreen() {
       role="status"
       aria-label="Carregando Lista Smart"
       data-testid="app-splash-screen"
-      className="fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden bg-gradient-to-b from-emerald-600 via-emerald-700 to-emerald-900 px-6 text-white select-none"
+      className="app-splash fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden bg-amber-400 px-6 text-slate-900 select-none"
     >
-      {/* Subtle ambient glow */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute h-80 w-80 rounded-full bg-emerald-400/20 blur-3xl"
-      />
-
       <div className="relative flex flex-col items-center">
         {/* Expanding voice/smart pulse rings */}
         <div className="relative flex items-center justify-center">
           <div
             ref={ring1Ref}
             aria-hidden="true"
-            className="pointer-events-none absolute h-24 w-24 rounded-[26px] border-2 border-emerald-200/70"
+            className="pointer-events-none absolute h-24 w-24 rounded-[26px] border-2 border-white"
           />
           <div
             ref={ring2Ref}
             aria-hidden="true"
-            className="pointer-events-none absolute h-24 w-24 rounded-[26px] border border-white/60"
+            className="pointer-events-none absolute h-24 w-24 rounded-[26px] border border-white/70"
           />
 
           {/* Animated Logo Squircle (matching public/icons/icon.svg) */}
           <div
             ref={badgeRef}
-            className="relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-[24px] bg-emerald-600 shadow-2xl shadow-emerald-950/40 ring-1 ring-white/25"
+            className="relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-[24px] bg-white"
           >
             {/* Diagonal specular sheen sweep */}
             <div
               ref={shimmerRef}
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/45 to-transparent"
+              className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-amber-200 to-transparent"
             />
 
             <svg
@@ -354,7 +352,7 @@ export function SplashScreen() {
                 <path
                   ref={handlePathRef}
                   d="M14 18h5l5 24h22"
-                  stroke="#fff"
+                  stroke="#040404"
                   strokeWidth="4.5"
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -362,7 +360,7 @@ export function SplashScreen() {
                 <path
                   ref={basketPathRef}
                   d="M21 24h29l-4 12H23"
-                  stroke="#fff"
+                  stroke="#040404"
                   strokeWidth="4.5"
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -372,14 +370,14 @@ export function SplashScreen() {
                   cx="27"
                   cy="49"
                   r="3.5"
-                  fill="#fff"
+                  fill="#040404"
                 />
                 <circle
                   ref={wheelRightRef}
                   cx="44"
                   cy="49"
                   r="3.5"
-                  fill="#fff"
+                  fill="#040404"
                 />
               </g>
             </svg>
@@ -389,13 +387,13 @@ export function SplashScreen() {
         {/* Brand Lockup */}
         <h1
           ref={titleRef}
-          className="mt-6 text-3xl font-extrabold tracking-tight text-white drop-shadow-xs"
+          className="mt-6 title-xl"
         >
           Lista Smart
         </h1>
         <p
           ref={taglineRef}
-          className="mt-1.5 text-sm font-medium text-emerald-100/90"
+          className="mt-1.5 text-sm font-medium"
         >
           Compras inteligentes por voz
         </p>
@@ -403,11 +401,11 @@ export function SplashScreen() {
         {/* Minimal progress bar */}
         <div
           aria-hidden="true"
-          className="mt-8 h-1 w-28 overflow-hidden rounded-full bg-white/20"
+          className="mt-8 h-1 w-28 overflow-hidden rounded-full bg-white/50"
         >
           <div
             ref={progressFillRef}
-            className="h-full w-full rounded-full bg-white/90"
+            className="h-full w-full rounded-full bg-slate-900"
           />
         </div>
       </div>

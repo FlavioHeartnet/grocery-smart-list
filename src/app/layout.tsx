@@ -1,14 +1,26 @@
 import type { Metadata, Viewport } from "next";
+import { Poppins } from "next/font/google";
 import { ServiceWorkerRegister } from "@/components/pwa/ServiceWorkerRegister";
 import { SplashScreen } from "@/components/pwa/SplashScreen";
 import { AppProvider } from "@/context/AppContext";
 import { getFirebaseConfigFromEnv } from "@/lib/firebase/config";
+import { SPLASH_STORAGE_KEY } from "@/lib/splash";
 import "./globals.css";
+
+// The server always sends the splash; React can only remove it after hydrating.
+const HIDE_SEEN_SPLASH = `try{if(sessionStorage.getItem("${SPLASH_STORAGE_KEY}")==="1")document.documentElement.dataset.splashSeen=""}catch{}`;
+
+const poppins = Poppins({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-poppins",
+  display: "swap",
+});
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Grocery Smart List",
+  title: "Lista Smart",
   description:
     "Lista de compras inteligente com entrada por voz, persistência offline e histórico de preços.",
   manifest: "/manifest.webmanifest",
@@ -29,7 +41,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#059669",
+  themeColor: "#fecc4c",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -43,8 +55,14 @@ export default function RootLayout({
   const firebaseConfig = getFirebaseConfigFromEnv();
 
   return (
-    <html lang="pt-BR">
-      <body className="antialiased bg-slate-50 text-slate-900">
+    <html
+      lang="pt-BR"
+      className={poppins.variable}
+      // The script below may add data-splash-seen before React hydrates.
+      suppressHydrationWarning
+    >
+      <body className="antialiased">
+        <script dangerouslySetInnerHTML={{ __html: HIDE_SEEN_SPLASH }} />
         <SplashScreen />
         <ServiceWorkerRegister />
         <AppProvider firebaseConfig={firebaseConfig}>{children}</AppProvider>

@@ -1,19 +1,13 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import {
-  BarChart3,
-  Loader2,
-  Receipt,
-  ShoppingCart,
-  Sparkles,
-  Wallet,
-} from "lucide-react";
+import { ChartNoAxesColumn, Loader2 } from "lucide-react";
 import { PriceEvolutionChart } from "@/components/dashboard/PriceEvolutionChart";
 import { SpendingByDayChart } from "@/components/dashboard/SpendingByDayChart";
 import { TopItemsPanel } from "@/components/dashboard/TopItemsPanel";
 import { AppShell } from "@/components/layout/AppShell";
+import { Price } from "@/components/ui/Price";
 import { useApp } from "@/context/AppContext";
 import {
   computeMostRelevantProducts,
@@ -32,6 +26,8 @@ function DashboardContent() {
   const [loadingHistory, setLoadingHistory] = useState<boolean>(false);
   const [seedingDemo, setSeedingDemo] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const priceChartRef = useRef<HTMLDivElement | null>(null);
 
   const kpis = useMemo(() => computeSummaryKpis(trips), [trips]);
   const spendingByDay = useMemo(() => computeSpendingByDay(trips), [trips]);
@@ -124,133 +120,107 @@ function DashboardContent() {
     }
   };
 
+  // The ranking sits below the chart it controls, so bring the chart into view.
+  const handleSelectFromRanking = (canonicalKey: string) => {
+    setSelectedProductKey(canonicalKey);
+    const reduceMotion = window.matchMedia?.(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    priceChartRef.current?.scrollIntoView?.({
+      behavior: reduceMotion ? "auto" : "smooth",
+      block: "start",
+    });
+  };
+
   if (kpis.completedTripCount === 0) {
     return (
-      <div className="space-y-4">
-        <section className="rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-xs space-y-4">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
-            <BarChart3 className="h-6 w-6" aria-hidden="true" />
-          </div>
+      <section className="card space-y-4 p-6">
+        <span className="tile h-14 w-14 bg-amber-400" aria-hidden="true">
+          <ChartNoAxesColumn className="h-7 w-7" />
+        </span>
+        <h2 className="title-lg">Ainda não há compra finalizada</h2>
+        <p>
+          Depois da primeira, esta tela mostra quanto você gastou por dia e como
+          o preço de cada produto mudou.
+        </p>
 
-          <div className="space-y-1.5">
-            <h2 className="text-lg font-bold text-slate-900">
-              Seu dashboard está pronto para começar
-            </h2>
-            <p className="text-sm text-slate-600">
-              Assim que você finalizar sua primeira compra, exibiremos aqui o
-              histórico de gastos por dia, os itens mais caros e a evolução de
-              preços de cada produto.
-            </p>
-          </div>
+        {errorMessage && (
+          <p role="alert" className="note note-error">
+            {errorMessage}
+          </p>
+        )}
 
-          {errorMessage && (
-            <p role="alert" className="text-sm font-medium text-rose-600">
-              {errorMessage}
-            </p>
-          )}
-
-          <div className="flex flex-col gap-2.5 pt-1">
-            {isDemoMode && repository.seedDemoData && (
-              <button
-                type="button"
-                onClick={() => void handleSeedDemo()}
-                disabled={seedingDemo || !household}
-                className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white shadow-sm shadow-emerald-600/20 transition hover:bg-emerald-700 active:scale-[0.99] disabled:opacity-60"
-              >
-                {seedingDemo ? (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Sparkles className="h-4 w-4" aria-hidden="true" />
-                )}
-                Carregar dados de exemplo (3 meses)
-              </button>
-            )}
-
-            <Link
-              href="/"
-              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+        <div className="flex flex-col gap-2">
+          <Link href="/" className="btn btn-primary">
+            Ir para Compras
+          </Link>
+          {isDemoMode && repository.seedDemoData && (
+            <button
+              type="button"
+              onClick={() => void handleSeedDemo()}
+              disabled={seedingDemo || !household}
+              className="btn btn-outline"
             >
-              <ShoppingCart className="h-4 w-4" aria-hidden="true" />
-              Ir para Compras
-            </Link>
-          </div>
-        </section>
-      </div>
+              {seedingDemo && (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              )}
+              Carregar dados de exemplo (3 meses)
+            </button>
+          )}
+        </div>
+      </section>
     );
   }
 
   return (
-    <div className="space-y-4">
-      {/* KPI Cards */}
-      <section
-        aria-label="Resumo financeiro"
-        className="grid grid-cols-2 gap-2.5 sm:grid-cols-3"
-      >
-        <div className="col-span-2 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs sm:col-span-1">
-          <div className="flex items-center gap-1.5 text-slate-500">
-            <Wallet className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-            <span className="text-[11px] font-semibold">Total gasto</span>
-          </div>
-          <p className="mt-1.5 text-xl font-bold tabular-nums text-slate-900 sm:text-base">
-            {formatBRL(kpis.totalSpent)}
-          </p>
+    <div className="space-y-5">
+      <section aria-label="Resumo financeiro">
+        <div className="rounded-[1.25rem] bg-slate-500 p-5 text-white shadow-card">
+          <p className="text-sm font-medium">Total gasto</p>
+          <Price value={kpis.totalSpent} className="mt-2 text-[2.5rem]" />
+        </div>
+        <dl className="mt-3 grid grid-cols-2 gap-3">
           {kpis.currentMonthSpent > 0 && (
-            <p className="mt-0.5 text-xs font-medium tabular-nums text-emerald-700 sm:text-[10px]">
-              Mês: {formatBRL(kpis.currentMonthSpent)}
-            </p>
+            <div className="card col-span-2 p-4">
+              <dt className="meta">Neste mês</dt>
+              <dd className="mt-1 text-lg font-semibold">
+                {formatBRL(kpis.currentMonthSpent)}
+              </dd>
+            </div>
           )}
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs">
-          <div className="flex items-center gap-1.5 text-slate-500">
-            <ShoppingCart
-              className="h-3.5 w-3.5 text-emerald-600"
-              aria-hidden="true"
-            />
-            <span className="text-[11px] font-semibold">Compras finalizadas</span>
+          <div className="card p-4">
+            <dt className="meta">Ticket médio por compra</dt>
+            <dd className="mt-1 text-lg font-semibold">
+              {formatBRL(kpis.averageTicket)}
+            </dd>
           </div>
-          <p className="mt-1.5 text-base font-bold text-slate-900">
-            {kpis.completedTripCount}
-          </p>
-          <p className="mt-0.5 text-[10px] font-medium text-slate-500">
-            {products.length}{" "}
-            {products.length === 1 ? "produto" : "produtos"}
-          </p>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs">
-          <div className="flex items-center gap-1.5 text-slate-500">
-            <Receipt className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-            <span className="text-[11px] font-semibold">Ticket médio</span>
+          <div className="card p-4">
+            <dt className="meta">Compras finalizadas</dt>
+            <dd className="mt-1 text-lg font-semibold">
+              {kpis.completedTripCount}
+            </dd>
           </div>
-          <p className="mt-1.5 truncate text-base font-bold text-slate-900">
-            {formatBRL(kpis.averageTicket)}
-          </p>
-          <p className="mt-0.5 text-[10px] font-medium text-slate-500">
-            por compra
-          </p>
-        </div>
+        </dl>
       </section>
 
-      {/* Spending by Day Chart */}
       <SpendingByDayChart data={spendingByDay} />
 
-      {/* Price Evolution Chart */}
       {products.length > 0 && (
-        <PriceEvolutionChart
-          products={products}
-          selectedProductKey={selectedProductKey}
-          onSelectProduct={setSelectedProductKey}
-          entries={priceHistory}
-          isLoading={loadingHistory}
-        />
+        <div ref={priceChartRef} className="scroll-mt-4">
+          <PriceEvolutionChart
+            products={products}
+            selectedProductKey={selectedProductKey}
+            onSelectProduct={setSelectedProductKey}
+            entries={priceHistory}
+            isLoading={loadingHistory}
+          />
+        </div>
       )}
 
-      {/* Top Expensive / Most Relevant Items */}
       <TopItemsPanel
         expensiveProducts={expensiveProducts}
         relevantProducts={relevantProducts}
-        onSelectProduct={setSelectedProductKey}
+        onSelectProduct={handleSelectFromRanking}
       />
     </div>
   );
@@ -258,7 +228,7 @@ function DashboardContent() {
 
 export default function DashboardPage() {
   return (
-    <AppShell title="Dashboard">
+    <AppShell title="Gastos">
       <DashboardContent />
     </AppShell>
   );

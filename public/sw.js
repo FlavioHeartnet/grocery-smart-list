@@ -1,4 +1,4 @@
-const CACHE_NAME = "grocery-smart-list-v4";
+const CACHE_NAME = "grocery-smart-list-v5";
 const APP_SHELL_ASSETS = [
   "/",
   "/manifest.webmanifest",
