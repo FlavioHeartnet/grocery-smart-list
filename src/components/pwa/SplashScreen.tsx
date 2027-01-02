@@ -309,14 +309,8 @@ export function SplashScreen() {
       role="status"
       aria-label="Carregando Lista Smart"
       data-testid="app-splash-screen"
-      className="fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden bg-gradient-to-b from-emerald-600 via-emerald-700 to-emerald-900 px-6 text-white select-none"
+      className="fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden bg-emerald-600 px-6 text-white select-none"
     >
-      {/* Subtle ambient glow */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute h-80 w-80 rounded-full bg-emerald-400/20 blur-3xl"
-      />
-
       <div className="relative flex flex-col items-center">
         {/* Expanding voice/smart pulse rings */}
         <div className="relative flex items-center justify-center">
@@ -334,7 +328,7 @@ export function SplashScreen() {
           {/* Animated Logo Squircle (matching public/icons/icon.svg) */}
           <div
             ref={badgeRef}
-            className="relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-[24px] bg-emerald-600 shadow-2xl shadow-emerald-950/40 ring-1 ring-white/25"
+            className="relative flex h-24 w-24 items-center justify-center overflow-hidden rounded-[24px] bg-emerald-700"
           >
             {/* Diagonal specular sheen sweep */}
             <div
@@ -389,13 +383,13 @@ export function SplashScreen() {
         {/* Brand Lockup */}
         <h1
           ref={titleRef}
-          className="mt-6 text-3xl font-extrabold tracking-tight text-white drop-shadow-xs"
+          className="mt-6 title-lg text-3xl text-white"
         >
           Lista Smart
         </h1>
         <p
           ref={taglineRef}
-          className="mt-1.5 text-sm font-medium text-emerald-100/90"
+          className="mt-1.5 text-sm font-medium text-white"
         >
           Compras inteligentes por voz
         </p>

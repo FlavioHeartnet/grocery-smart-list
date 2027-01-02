@@ -1,19 +1,9 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import {
-  AlertTriangle,
-  Camera,
-  Check,
-  CheckCircle2,
-  ImagePlus,
-  Loader2,
-  ReceiptText,
-  RefreshCw,
-  ShieldCheck,
-  WifiOff,
-  X,
-} from "lucide-react";
+import { Camera, Check, ImagePlus, Loader2 } from "lucide-react";
+import { Sheet } from "@/components/ui/Sheet";
+import { formatQuantity, formatUnit } from "@/lib/format";
 import { formatBRL, slugifyCanonicalKey } from "@/lib/normalization";
 import { compressReceiptImage } from "@/lib/receipt/imageCompress";
 import {
@@ -53,56 +43,28 @@ const MAX_RECEIPT_UPLOAD_BYTES = 4 * 1024 * 1024;
 const FILE_TOO_LARGE_ERROR =
   "A foto ficou muito grande (acima de 4 MB). Tente tirar mais perto ou escolher outra imagem.";
 
-function formatQuantity(qty: number): string {
-  if (!Number.isFinite(qty)) return "1";
-  return Number.isInteger(qty)
-    ? String(qty)
-    : qty.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
-}
-
-function formatUnit(unit: UnitType): string {
-  return unit === "l" ? "L" : unit;
-}
-
 function formatSignedDelta(delta: number): string {
   if (Math.abs(delta) <= 0.005) return formatBRL(0);
   const sign = delta > 0 ? "+" : "-";
   return `${sign}${formatBRL(Math.abs(delta))}`;
 }
 
-function getStatusBadgeConfig(status: ReconciliationMatchStatus): {
-  label: string;
-  className: string;
-} {
-  switch (status) {
-    case "price_diff":
-      return {
-        label: "Preço diferente",
-        className: "border-amber-200 bg-amber-50 text-amber-800",
-      };
-    case "qty_diff":
-      return {
-        label: "Qtd. diferente",
-        className: "border-orange-200 bg-orange-50 text-orange-800",
-      };
-    case "missing_in_list":
-      return {
-        label: "Faltando na lista",
-        className: "border-indigo-200 bg-indigo-50 text-indigo-800",
-      };
-    case "missing_in_receipt":
-      return {
-        label: "Só na lista",
-        className: "border-slate-200 bg-slate-100 text-slate-700",
-      };
-    case "matched":
-    default:
-      return {
-        label: "Conferido",
-        className: "border-emerald-200 bg-emerald-50 text-emerald-700",
-      };
-  }
-}
+const STATUS_LABEL: Record<ReconciliationMatchStatus, string> = {
+  price_diff: "Preço diferente",
+  qty_diff: "Qtd. diferente",
+  missing_in_list: "Faltando na lista",
+  missing_in_receipt: "Só na lista",
+  matched: "Conferido",
+};
+
+/** What needs a decision comes first; rows that already agree go last. */
+const STATUS_ORDER: Record<ReconciliationMatchStatus, number> = {
+  price_diff: 0,
+  qty_diff: 1,
+  missing_in_list: 2,
+  missing_in_receipt: 3,
+  matched: 4,
+};
 
 function buildInitialSelectedRowIds(report: ReconciliationReport): Set<string> {
   const selected = new Set<string>();
@@ -177,17 +139,6 @@ export function ReceiptReconciliationSheet({
     };
   }, []);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !submitting) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose, submitting]);
-
   const showSupermarketToggle = useMemo(() => {
     const detected = report?.receiptSupermarketName?.trim();
     if (!detected) return false;
@@ -214,6 +165,16 @@ export function ReceiptReconciliationSheet({
       missingInReceipt: report.missingInReceiptCount,
     };
   }, [report]);
+
+  const orderedRows = useMemo(
+    () =>
+      report
+        ? [...report.rows].sort(
+            (a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status]
+          )
+        : [],
+    [report]
+  );
 
   const selectedCount = useMemo(() => {
     if (!report) return 0;
@@ -614,428 +575,297 @@ export function ReceiptReconciliationSheet({
   };
 
   const renderRow = (row: ReconciliationRow) => {
-    const badge = getStatusBadgeConfig(row.status);
     const isSelectable = row.status !== "matched";
-    const isSelected = selectedRowIds.has(row.id);
     const title = row.receiptItem?.name || row.listItem?.name || "Item";
     const brand = row.receiptItem?.brand || row.listItem?.brand;
 
-    const rowContent = (
+    const content = (
       <>
         {isSelectable ? (
           <input
             type="checkbox"
-            checked={isSelected}
+            checked={selectedRowIds.has(row.id)}
             disabled={submitting}
             onChange={() => toggleRowSelection(row.id)}
             aria-label={`Selecionar ajuste para ${title}`}
-            className="mt-0.5 h-5 w-5 shrink-0 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
+            className="h-6 w-6 shrink-0"
           />
         ) : (
-          <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-            <Check className="h-3.5 w-3.5" aria-hidden="true" />
-          </span>
+          <Check
+            className="h-6 w-6 shrink-0 text-emerald-600"
+            aria-hidden="true"
+          />
         )}
 
-        <div className="min-w-0 flex-1 space-y-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-bold text-slate-900">
-                {title}
-              </p>
-              {brand && (
-                <p className="truncate text-xs text-slate-500">{brand}</p>
-              )}
-            </div>
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold leading-snug">{title}</p>
+          {brand && <p className="meta">{brand}</p>}
+          <p
+            className={`text-sm font-semibold ${
+              isSelectable ? "text-amber-600" : "text-emerald-700"
+            }`}
+          >
+            {STATUS_LABEL[row.status]}
+          </p>
 
-            <span
-              className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${badge.className}`}
-            >
-              {badge.label}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="space-y-0.5 text-slate-600">
-              {row.listItem && (
-                <p>
-                  <span className="font-semibold text-slate-500">Lista:</span>{" "}
-                  {formatQuantity(row.listItem.quantity)}{" "}
-                  {formatUnit(row.listItem.unit)} ·{" "}
-                  <span className="font-semibold tabular-nums text-slate-800">
-                    {formatBRL(row.listItem.totalPrice)}
-                  </span>
-                </p>
-              )}
-              {row.receiptItem && (
-                <p>
-                  <span className="font-semibold text-slate-500">Nota:</span>{" "}
-                  {formatQuantity(row.receiptItem.quantity)}{" "}
-                  {formatUnit(row.receiptItem.unit)} ·{" "}
-                  <span className="font-semibold tabular-nums text-slate-900">
-                    {formatBRL(row.receiptItem.totalPrice)}
-                  </span>
-                </p>
-              )}
-              {row.status === "missing_in_receipt" && (
-                <p className="text-[11px] text-slate-500">
-                  Marque se quiser remover este item da lista.
-                </p>
-              )}
-            </div>
-
+          <dl className="mt-1.5 grid grid-cols-[1fr_1fr_auto] gap-x-3 tabular-nums">
+            <AmountCell label="Anotado" item={row.listItem} />
+            <AmountCell label="Cobrado" item={row.receiptItem} />
             {Math.abs(row.priceDelta) > 0.005 && (
-              <span
-                className={`shrink-0 rounded-lg px-2 py-0.5 text-xs font-bold tabular-nums ${
-                  row.priceDelta > 0
-                    ? "bg-rose-50 text-rose-700"
-                    : "bg-emerald-50 text-emerald-700"
-                }`}
-              >
-                {formatSignedDelta(row.priceDelta)}
-              </span>
+              <div className="text-right">
+                <dt className="meta">Diferença</dt>
+                <dd
+                  className={`font-bold ${
+                    row.priceDelta > 0 ? "text-rose-700" : "text-emerald-700"
+                  }`}
+                >
+                  {formatSignedDelta(row.priceDelta)}
+                </dd>
+              </div>
             )}
-          </div>
+          </dl>
+
+          {row.status === "missing_in_receipt" && (
+            <p className="meta mt-1">Marque para remover este item da lista.</p>
+          )}
         </div>
       </>
     );
 
     return (
-      <li
-        key={row.id}
-        className={`rounded-2xl border transition ${
-          isSelectable && isSelected
-            ? "border-emerald-300 bg-emerald-50/40"
-            : "border-slate-200 bg-white"
-        }`}
-      >
+      <li key={row.id}>
         {isSelectable ? (
-          <label className="flex cursor-pointer items-start gap-3 p-3">
-            {rowContent}
-          </label>
+          <label className="flex items-start gap-3 py-3.5">{content}</label>
         ) : (
-          <div className="flex items-start gap-3 p-3">{rowContent}</div>
+          <div className="flex items-start gap-3 py-3.5">{content}</div>
         )}
       </li>
     );
   };
 
+  const isReview = step === "review" && report !== null;
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 backdrop-blur-[1px] sm:items-center"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !submitting) {
-          onClose();
-        }
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="receipt-reconciliation-title"
-        className="flex max-h-[90dvh] w-full max-w-lg flex-col rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl"
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 pt-5 pb-4">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-              <ReceiptText className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <h2
-                id="receipt-reconciliation-title"
-                className="truncate text-lg font-bold text-slate-900"
-              >
-                Conferir nota fiscal
-              </h2>
-              <p className="truncate text-xs text-slate-500">
-                {step === "capture"
-                  ? "Compare sua lista com a nota do supermercado"
-                  : "Revise os itens e escolha quais ajustes aplicar"}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={submitting}
-            aria-label="Fechar"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600 transition hover:bg-slate-200 disabled:opacity-50"
-          >
-            <X className="h-5 w-5" aria-hidden="true" />
-          </button>
-        </div>
-
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-          {step === "capture" ? (
-            <div className="space-y-4">
-              {!isOnline && (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2.5 rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-amber-900"
-                >
-                  <WifiOff
-                    className="mt-0.5 h-4 w-4 shrink-0 text-amber-700"
-                    aria-hidden="true"
-                  />
-                  <p className="text-xs font-semibold leading-relaxed">
-                    Conecte-se à internet para ler a nota fiscal.
-                  </p>
-                </div>
-              )}
-
-              {analyzing ? (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 px-4 py-10 text-center"
-                >
-                  <Loader2
-                    className="h-8 w-8 animate-spin text-emerald-600"
-                    aria-hidden="true"
-                  />
-                  <div className="space-y-1">
-                    <p className="text-sm font-bold text-emerald-950">
-                      Comprimindo e lendo nota fiscal...
-                    </p>
-                    <p className="text-xs text-emerald-800/80">
-                      Isso leva alguns segundos.
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <input
-                    ref={cameraInputRef}
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    disabled={!isOnline || analyzing}
-                    onChange={(e) => void handleFileSelected(e)}
-                    aria-label="Tirar foto da nota"
-                    data-testid="receipt-camera-input"
-                    className="sr-only"
-                  />
-                  <button
-                    type="button"
-                    disabled={!isOnline || analyzing}
-                    onClick={() => cameraInputRef.current?.click()}
-                    className="flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl border-2 border-emerald-200 bg-emerald-50/70 px-4 py-5 text-emerald-900 transition hover:border-emerald-400 hover:bg-emerald-50 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <Camera
-                      className="h-7 w-7 text-emerald-600"
-                      aria-hidden="true"
-                    />
-                    <span className="text-sm font-bold">
-                      Tirar foto da nota
-                    </span>
-                  </button>
-
-                  <input
-                    ref={galleryInputRef}
-                    type="file"
-                    accept="image/*"
-                    disabled={!isOnline || analyzing}
-                    onChange={(e) => void handleFileSelected(e)}
-                    aria-label="Escolher da galeria"
-                    data-testid="receipt-gallery-input"
-                    className="sr-only"
-                  />
-                  <button
-                    type="button"
-                    disabled={!isOnline || analyzing}
-                    onClick={() => galleryInputRef.current?.click()}
-                    className="flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-5 text-slate-800 transition hover:border-slate-300 hover:bg-slate-100 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    <ImagePlus
-                      className="h-7 w-7 text-slate-600"
-                      aria-hidden="true"
-                    />
-                    <span className="text-sm font-bold">
-                      Escolher da galeria
-                    </span>
-                  </button>
-                </div>
-              )}
-
-              {errorMessage && (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 p-3.5 text-rose-800"
-                >
-                  <AlertTriangle
-                    className="mt-0.5 h-4 w-4 shrink-0 text-rose-600"
-                    aria-hidden="true"
-                  />
-                  <p className="text-xs font-medium leading-relaxed">
-                    {errorMessage}
-                  </p>
-                </div>
-              )}
-
-              <div className="flex items-start gap-2.5 rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5 text-slate-600">
-                <ShieldCheck
-                  className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600"
-                  aria-hidden="true"
-                />
-                <p className="text-xs leading-relaxed">
-                  A foto é analisada na hora e descartada — apenas o resumo da
-                  conferência é salvo.
-                </p>
-              </div>
-            </div>
-          ) : (
-            report && (
-              <div className="space-y-4">
-                {/* Comparison summary card */}
-                <section className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4 space-y-3">
-                  <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="min-w-0 rounded-xl bg-white p-2.5 shadow-2xs">
-                      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                        Lista
-                      </p>
-                      <p className="mt-0.5 truncate text-xs font-extrabold tabular-nums text-slate-900 sm:text-sm">
-                        {formatBRL(report.listTotal)}
-                      </p>
-                    </div>
-
-                    <div className="min-w-0 rounded-xl bg-white p-2.5 shadow-2xs">
-                      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                        Nota Fiscal
-                      </p>
-                      <p className="mt-0.5 truncate text-xs font-extrabold tabular-nums text-slate-900 sm:text-sm">
-                        {formatBRL(report.receiptTotal)}
-                      </p>
-                    </div>
-
-                    <div className="min-w-0 rounded-xl bg-white p-2.5 shadow-2xs">
-                      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                        Diferença
-                      </p>
-                      {Math.abs(report.delta) <= PRICE_MATCH_TOLERANCE ? (
-                        <p className="mt-0.5 flex items-center justify-center gap-1 truncate text-xs font-extrabold text-emerald-700">
-                          <CheckCircle2
-                            className="h-3.5 w-3.5 shrink-0"
-                            aria-hidden="true"
-                          />
-                          Valores batem!
-                        </p>
-                      ) : (
-                        <p
-                          className={`mt-0.5 truncate text-xs font-extrabold tabular-nums sm:text-sm ${
-                            report.delta > 0
-                              ? "text-rose-700"
-                              : "text-amber-700"
-                          }`}
-                        >
-                          {formatSignedDelta(report.delta)}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Status count pills */}
-                  <div className="flex flex-wrap gap-1.5">
-                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
-                      Conferidos: {pillCounts.matched}
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
-                      Divergências: {pillCounts.divergent}
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-800">
-                      Faltando na lista: {pillCounts.missingInList}
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
-                      Só na lista: {pillCounts.missingInReceipt}
-                    </span>
-                  </div>
-                </section>
-
-                {/* Supermarket name update checkbox */}
-                {showSupermarketToggle && report.receiptSupermarketName && (
-                  <label className="flex cursor-pointer items-center gap-2.5 rounded-2xl border border-slate-200 bg-white p-3 text-xs font-medium text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={shouldUpdateSupermarket}
-                      disabled={submitting}
-                      onChange={(e) =>
-                        setShouldUpdateSupermarket(e.target.checked)
-                      }
-                      className="h-4 w-4 shrink-0 rounded border-slate-300 text-emerald-600 focus:ring-emerald-600"
-                    />
-                    <span>
-                      Atualizar supermercado para{" "}
-                      <strong className="font-bold text-slate-900">
-                        {report.receiptSupermarketName}
-                      </strong>
-                    </span>
-                  </label>
-                )}
-
-                {errorMessage && (
-                  <div
-                    role="alert"
-                    className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
-                  >
-                    {errorMessage}
-                  </div>
-                )}
-
-                {/* Rows */}
-                <ul className="space-y-2">{report.rows.map(renderRow)}</ul>
-              </div>
-            )
-          )}
-        </div>
-
-        {/* Footer (Step 2) */}
-        {step === "review" && report && (
-          <div className="border-t border-slate-100 bg-white px-5 pt-3.5 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-2.5">
+    <Sheet
+      titleId="receipt-reconciliation-title"
+      title="Conferir nota fiscal"
+      description={
+        isReview
+          ? "Marque o que deve ser corrigido na lista."
+          : "Compare o que você anotou com o que foi cobrado."
+      }
+      dismissible={!submitting}
+      onClose={onClose}
+      footer={
+        isReview ? (
+          <div className="space-y-1">
             <button
               type="button"
               disabled={submitting}
               onClick={() => void handleApplyAdjustments()}
-              className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.99] disabled:opacity-60"
+              className="btn btn-primary w-full"
             >
-              {submitting ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Check className="h-4 w-4" aria-hidden="true" />
+              {submitting && (
+                <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
               )}
               {selectedCount > 0
                 ? `Aplicar ajustes (${selectedCount})`
                 : "Salvar conferência"}
             </button>
-
-            <div className="flex items-center justify-between gap-2">
-              {selectedCount > 0 ? (
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => void handleSaveSummaryOnly()}
-                  className="flex min-h-10 flex-1 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-60"
-                >
-                  Salvar só o resumo
-                </button>
-              ) : (
-                <span />
-              )}
-
+            <div className="flex justify-between gap-2">
               <button
                 type="button"
                 disabled={submitting}
                 onClick={handleResetToCapture}
-                className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-60"
+                className="btn btn-text"
               >
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                 Trocar foto
               </button>
+              {selectedCount > 0 && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handleSaveSummaryOnly()}
+                  className="btn btn-text"
+                >
+                  Salvar só o resumo
+                </button>
+              )}
             </div>
           </div>
+        ) : undefined
+      }
+    >
+      {isReview ? (
+        <div className="space-y-4">
+          <section aria-label="Comparação dos totais">
+            <dl className="rule-strong grid grid-cols-3 gap-2 pt-3 tabular-nums">
+              <div>
+                <dt className="meta">Anotado</dt>
+                <dd className="font-bold">{formatBRL(report.listTotal)}</dd>
+              </div>
+              <div>
+                <dt className="meta">Cobrado</dt>
+                <dd className="font-bold">{formatBRL(report.receiptTotal)}</dd>
+              </div>
+              <div>
+                <dt className="meta">Diferença</dt>
+                <dd
+                  className={`font-bold ${
+                    Math.abs(report.delta) <= PRICE_MATCH_TOLERANCE
+                      ? "text-emerald-700"
+                      : report.delta > 0
+                        ? "text-rose-700"
+                        : ""
+                  }`}
+                >
+                  {Math.abs(report.delta) <= PRICE_MATCH_TOLERANCE
+                    ? "Valores batem"
+                    : formatSignedDelta(report.delta)}
+                </dd>
+              </div>
+            </dl>
+
+            <ul className="meta mt-3 flex flex-wrap gap-x-4 gap-y-0.5">
+              <li>Divergências: {pillCounts.divergent}</li>
+              <li>Faltando na lista: {pillCounts.missingInList}</li>
+              <li>Só na lista: {pillCounts.missingInReceipt}</li>
+              <li>Conferidos: {pillCounts.matched}</li>
+            </ul>
+          </section>
+
+          {showSupermarketToggle && report.receiptSupermarketName && (
+            <label className="flex min-h-12 items-center gap-3">
+              <input
+                type="checkbox"
+                checked={shouldUpdateSupermarket}
+                disabled={submitting}
+                onChange={(e) => setShouldUpdateSupermarket(e.target.checked)}
+                className="h-6 w-6 shrink-0"
+              />
+              <span>
+                Atualizar supermercado para{" "}
+                <strong>{report.receiptSupermarketName}</strong>
+              </span>
+            </label>
+          )}
+
+          {errorMessage && (
+            <p role="alert" className="note note-error">
+              {errorMessage}
+            </p>
+          )}
+
+          <ul className="ruled rule-strong">{orderedRows.map(renderRow)}</ul>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {!isOnline && (
+            <p role="alert" className="note note-warn">
+              Conecte-se à internet para ler a nota fiscal.
+            </p>
+          )}
+
+          {analyzing ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-center gap-3 py-8"
+            >
+              <Loader2
+                className="h-7 w-7 shrink-0 animate-spin"
+                aria-hidden="true"
+              />
+              <div>
+                <p className="title-md">Lendo a nota...</p>
+                <p className="meta">Isso leva alguns segundos.</p>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2">
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                tabIndex={-1}
+                disabled={!isOnline || analyzing}
+                onChange={(e) => void handleFileSelected(e)}
+                aria-label="Tirar foto da nota"
+                data-testid="receipt-camera-input"
+                className="sr-only"
+              />
+              <button
+                type="button"
+                disabled={!isOnline || analyzing}
+                onClick={() => cameraInputRef.current?.click()}
+                className="btn btn-primary min-h-16 text-lg"
+              >
+                <Camera className="h-6 w-6" aria-hidden="true" />
+                Tirar foto da nota
+              </button>
+
+              <input
+                ref={galleryInputRef}
+                type="file"
+                accept="image/*"
+                tabIndex={-1}
+                disabled={!isOnline || analyzing}
+                onChange={(e) => void handleFileSelected(e)}
+                aria-label="Escolher da galeria"
+                data-testid="receipt-gallery-input"
+                className="sr-only"
+              />
+              <button
+                type="button"
+                disabled={!isOnline || analyzing}
+                onClick={() => galleryInputRef.current?.click()}
+                className="btn btn-outline"
+              >
+                <ImagePlus className="h-5 w-5" aria-hidden="true" />
+                Escolher da galeria
+              </button>
+            </div>
+          )}
+
+          {errorMessage && (
+            <p role="alert" className="note note-error">
+              {errorMessage}
+            </p>
+          )}
+
+          <p className="meta">
+            A foto é analisada na hora e descartada. Só o resumo da conferência
+            fica salvo.
+          </p>
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
+function AmountCell({
+  label,
+  item,
+}: {
+  label: string;
+  item?: { quantity: number; unit: UnitType; totalPrice: number };
+}) {
+  return (
+    <div>
+      <dt className="meta">{label}</dt>
+      <dd className="font-semibold">
+        {item ? (
+          <>
+            {formatBRL(item.totalPrice)}
+            <span className="meta block font-normal">
+              {formatQuantity(item.quantity)} {formatUnit(item.unit)}
+            </span>
+          </>
+        ) : (
+          "não consta"
         )}
-      </div>
+      </dd>
     </div>
   );
 }

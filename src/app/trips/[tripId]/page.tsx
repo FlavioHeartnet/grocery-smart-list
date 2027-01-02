@@ -4,23 +4,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
-  AlertTriangle,
   ArrowLeft,
-  Calendar,
   Check,
-  CheckCircle2,
-  Cloud,
-  HardDrive,
-  Keyboard,
   Loader2,
+  MessageSquareText,
   Mic,
   Pencil,
-  ReceiptText,
-  Send,
   Square,
-  Store,
-  Undo2,
-  WifiOff,
 } from "lucide-react";
 import { AuthScreen } from "@/components/auth/AuthScreen";
 import { ItemEditorSheet } from "@/components/trip/ItemEditorSheet";
@@ -30,22 +20,27 @@ import {
 } from "@/components/trip/ManualAddSheet";
 import { ReceiptReconciliationSheet } from "@/components/trip/ReceiptReconciliationSheet";
 import { SwipeableItemRow } from "@/components/trip/SwipeableItemRow";
+import { Price } from "@/components/ui/Price";
+import { Sheet } from "@/components/ui/Sheet";
 import { useApp } from "@/context/AppContext";
 import { useVoiceCapture } from "@/hooks/useVoiceCapture";
+import {
+  comparePriceWithHistory,
+  formatItemCount,
+  formatPricePerUnit,
+  formatQuantity,
+  formatUnit,
+} from "@/lib/format";
 import { formatBRL, formatDateBR } from "@/lib/normalization";
 import type { UpdateItemInput } from "@/lib/repository/types";
-import type { ParsedVoiceItem, ShoppingItem } from "@/types/grocery";
+import type {
+  ParsedVoiceItem,
+  ReceiptReconciliation,
+  ShoppingItem,
+} from "@/types/grocery";
 
-function formatQuantity(qty: number): string {
-  if (!Number.isFinite(qty)) return "1";
-  return Number.isInteger(qty)
-    ? String(qty)
-    : qty.toLocaleString("pt-BR", { maximumFractionDigits: 3 });
-}
-
-function formatItemCount(count: number): string {
-  return count === 1 ? "1 item" : `${count} itens`;
-}
+/** Differences smaller than this are noise in the aisle, so the row stays quiet. */
+const MIN_PRICE_CHANGE_PERCENT = 5;
 
 function formatUnitPriceLabel(item: ShoppingItem): string | null {
   if (item.totalPrice <= 0) return null;
@@ -53,12 +48,10 @@ function formatUnitPriceLabel(item: ShoppingItem): string | null {
     (item.unit === "g" || item.unit === "ml") &&
     item.normalizedUnitPrice > 0
   ) {
-    return `${formatBRL(item.normalizedUnitPrice)}/${item.normalizedUnit}`;
+    return formatPricePerUnit(item.normalizedUnitPrice, item.normalizedUnit);
   }
-  const unitDisplay = item.unit === "l" ? "L" : item.unit;
   const price = item.unitPrice > 0 ? item.unitPrice : item.normalizedUnitPrice;
-  if (price <= 0) return null;
-  return `${formatBRL(price)}/${unitDisplay}`;
+  return price > 0 ? `${formatBRL(price)}/${formatUnit(item.unit)}` : null;
 }
 
 export default function TripDetailPage() {
@@ -103,6 +96,7 @@ export default function TripDetailPage() {
   const [editingMarket, setEditingMarket] = useState(false);
   const [marketDraft, setMarketDraft] = useState("");
   const [completing, setCompleting] = useState(false);
+  const [confirmingComplete, setConfirmingComplete] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const [showQuickVoiceText, setShowQuickVoiceText] = useState(false);
@@ -241,6 +235,16 @@ export default function TripDetailPage() {
     return [...items].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }, [items]);
 
+  const unpricedItems = useMemo(
+    () => sortedItems.filter((item) => !(item.totalPrice > 0)),
+    [sortedItems]
+  );
+
+  const productsByKey = useMemo(
+    () => new Map(products.map((product) => [product.canonicalKey, product])),
+    [products]
+  );
+
   const handleManualSubmit = async (values: ManualItemFormValues) => {
     if (!household || !user || !tripId) return;
     setActionError(null);
@@ -268,25 +272,18 @@ export default function TripDetailPage() {
     await repository.updateItem(household.id, tripId, itemId, updates);
   };
 
-  const handleDeleteItem = async (itemId: string) => {
-    if (!household || !tripId) return;
-    setActionError(null);
-    await repository.deleteItem(household.id, tripId, itemId);
-    if (undoBanner?.kind === "added" && undoBanner.itemId === itemId) {
-      setUndoBanner(null);
-    }
-    if (openSwipeItemId === itemId) {
-      setOpenSwipeItemId(null);
-    }
-  };
-
-  const handleSwipeDeleteItem = async (item: ShoppingItem) => {
+  /** Every item removal goes through here, so every one of them can be undone. */
+  const handleDeleteItem = async (item: ShoppingItem) => {
     if (!household || !tripId) return;
     setActionError(null);
     setOpenSwipeItemId(null);
+    await repository.deleteItem(household.id, tripId, item.id);
+    showUndoForDeletedItem(item);
+  };
+
+  const handleSwipeDeleteItem = async (item: ShoppingItem) => {
     try {
-      await repository.deleteItem(household.id, tripId, item.id);
-      showUndoForDeletedItem(item);
+      await handleDeleteItem(item);
     } catch (err) {
       setActionError(
         err instanceof Error
@@ -371,6 +368,15 @@ export default function TripDetailPage() {
       );
     } finally {
       setCompleting(false);
+      setConfirmingComplete(false);
+    }
+  };
+
+  const handleFinalizeClick = () => {
+    if (unpricedItems.length > 0) {
+      setConfirmingComplete(true);
+    } else {
+      void handleCompleteTrip();
     }
   };
 
@@ -386,14 +392,9 @@ export default function TripDetailPage() {
 
   if (isLoading) {
     return (
-      <div className="min-h-[100dvh] bg-slate-50 flex flex-col items-center justify-center gap-3 px-4">
-        <Loader2
-          className="h-8 w-8 animate-spin text-emerald-600"
-          aria-hidden="true"
-        />
-        <p className="text-sm font-medium text-slate-600">
-          Carregando lista de compras...
-        </p>
+      <div className="flex min-h-[100dvh] items-center justify-center gap-3 px-4">
+        <Loader2 className="h-6 w-6 animate-spin" aria-hidden="true" />
+        <p>Abrindo a compra...</p>
       </div>
     );
   }
@@ -404,346 +405,203 @@ export default function TripDetailPage() {
 
   if (!trip) {
     return (
-      <div className="min-h-[100dvh] bg-slate-50 px-4 py-8">
-        <div className="mx-auto max-w-lg rounded-2xl border border-slate-200 bg-white p-6 text-center space-y-4 shadow-xs">
-          <p className="text-base font-bold text-slate-900">
-            Compra não encontrada
-          </p>
-          <p className="text-sm text-slate-500">
-            Esta lista pode ter sido removida ou pertence a outro grupo
-            familiar.
-          </p>
-          <Link
-            href="/"
-            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-semibold text-white hover:bg-emerald-700"
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            Voltar para compras
-          </Link>
-        </div>
+      <div className="mx-auto max-w-lg space-y-4 px-4 py-10">
+        <h1 className="title-lg">Compra não encontrada</h1>
+        <p>
+          Esta lista pode ter sido removida ou pertence a outro grupo familiar.
+        </p>
+        <Link href="/" className="btn btn-primary">
+          Voltar para compras
+        </Link>
       </div>
     );
   }
 
   const isCompleted = trip.status === "completed";
+  const reconciliation = trip.receiptReconciliation;
+  const dockError = actionError ?? voice.errorMessage;
+  const connectionNote = !isOnline
+    ? isDemoMode
+      ? "Sem internet. Tudo continua salvo neste celular."
+      : "Sem internet. Fica salvo no celular e sincroniza quando o sinal voltar."
+    : null;
 
   return (
-    <div className="min-h-[100dvh] bg-slate-50 text-slate-900">
-      {/* Sticky Top Summary Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/90">
-        <div className="mx-auto max-w-lg px-4 py-3 space-y-2.5">
-          {/* Top bar: Back + Supermarket + Status */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <Link
-                href="/"
-                aria-label="Voltar para compras"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 transition hover:bg-slate-100"
-              >
-                <ArrowLeft className="h-5 w-5" aria-hidden="true" />
-              </Link>
+    <div className="flex min-h-[100dvh] flex-col">
+      <header className="sticky top-0 z-30 border-b-2 border-slate-900 bg-white">
+        <div className="mx-auto max-w-lg px-4 pt-[calc(0.25rem+env(safe-area-inset-top))] pb-3">
+          <div className="-ml-3 flex items-center">
+            <Link href="/" aria-label="Voltar para compras" className="icon-btn">
+              <ArrowLeft className="h-6 w-6" aria-hidden="true" />
+            </Link>
 
-              <div className="min-w-0 flex-1">
-                {editingMarket ? (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      void handleSaveMarket();
-                    }}
-                    className="flex items-center gap-1.5"
-                  >
-                    <input
-                      type="text"
-                      autoFocus
-                      aria-label="Nome do supermercado"
-                      value={marketDraft}
-                      onChange={(e) => setMarketDraft(e.target.value)}
-                      onBlur={() => void handleSaveMarket()}
-                      placeholder="Nome do supermercado"
-                      className="min-h-9 w-full rounded-lg border border-emerald-500 bg-white px-2.5 text-base font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                    />
-                    <button
-                      type="submit"
-                      aria-label="Salvar supermercado"
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-600 text-white"
-                    >
-                      <Check className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                  </form>
-                ) : (
+            <div className="min-w-0 flex-1">
+              {editingMarket ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleSaveMarket();
+                  }}
+                  className="flex items-center gap-2"
+                >
+                  <input
+                    type="text"
+                    autoFocus
+                    aria-label="Nome do supermercado"
+                    value={marketDraft}
+                    onChange={(e) => setMarketDraft(e.target.value)}
+                    onBlur={() => void handleSaveMarket()}
+                    placeholder="Nome do supermercado"
+                    className="field"
+                  />
                   <button
-                    type="button"
-                    onClick={handleStartEditMarket}
-                    className="group flex max-w-full items-center gap-1.5 text-left"
-                    title="Toque para editar o supermercado"
+                    type="submit"
+                    aria-label="Salvar supermercado"
+                    className="btn btn-primary w-12 shrink-0 px-0"
                   >
-                    <Store
-                      className="h-4 w-4 shrink-0 text-emerald-600"
-                      aria-hidden="true"
-                    />
-                    <span className="truncate text-base font-bold text-slate-900 group-hover:text-emerald-700">
-                      {trip.supermarketName || "Supermercado"}
-                    </span>
-                    <Pencil
-                      className="h-3.5 w-3.5 shrink-0 text-slate-400 group-hover:text-emerald-600"
-                      aria-hidden="true"
-                    />
+                    <Check className="h-5 w-5" aria-hidden="true" />
                   </button>
-                )}
-
-                <p className="flex items-center gap-1.5 text-xs text-slate-500">
-                  <Calendar className="h-3 w-3" aria-hidden="true" />
-                  <span>{formatDateBR(trip.startedAt)}</span>
-                  <span>•</span>
-                  <span>{formatItemCount(items.length)}</span>
-                </p>
-              </div>
-            </div>
-
-            <div className="shrink-0">
-              {!isOnline ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800">
-                  <WifiOff className="h-3 w-3" aria-hidden="true" />
-                  Offline
-                </span>
-              ) : isDemoMode ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
-                  <HardDrive
-                    className="h-3 w-3 text-emerald-600"
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleStartEditMarket}
+                  className="flex min-h-12 max-w-full items-center gap-2 text-left"
+                  title="Toque para editar o supermercado"
+                >
+                  <span className="title-md truncate">
+                    {trip.supermarketName || "Informar supermercado"}
+                  </span>
+                  <Pencil
+                    className="h-4 w-4 shrink-0 text-slate-500"
                     aria-hidden="true"
                   />
-                  Salvo local
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
-                  <Cloud className="h-3 w-3" aria-hidden="true" />
-                  Salvo
-                </span>
+                </button>
               )}
             </div>
           </div>
 
-          {/* Running Total + Finalize button */}
-          <div className="flex items-center justify-between gap-3 rounded-2xl bg-slate-900 px-4 py-3 text-white shadow-xs">
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
-                Total parcial
+          <div className="flex items-end justify-between gap-3">
+            <div className="min-w-0">
+              <p className="meta">
+                {isCompleted ? "Total" : "Total até agora"},{" "}
+                <span>{formatItemCount(items.length)}</span>
               </p>
-              <p className="text-2xl font-extrabold tracking-tight tabular-nums">
-                {formatBRL(runningTotal)}
-              </p>
+              <Price value={runningTotal} className="mt-1 text-[2.75rem]" />
             </div>
 
-            {!isCompleted ? (
+            {isCompleted ? (
+              <p className="meta pb-1 text-right">
+                Fechada em
+                <br />
+                {formatDateBR(trip.completedAt ?? trip.startedAt)}
+              </p>
+            ) : (
               <button
                 type="button"
-                onClick={() => void handleCompleteTrip()}
-                disabled={completing}
-                className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-400 active:scale-[0.98] disabled:opacity-60"
+                onClick={handleFinalizeClick}
+                disabled={completing || !itemsLoaded}
+                className="btn btn-outline shrink-0 px-3"
               >
-                {completing ? (
-                  <Loader2
-                    className="h-4 w-4 animate-spin"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                {completing && (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 )}
                 Finalizar compra
               </button>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/20 px-3 py-1.5 text-xs font-bold text-emerald-300">
-                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                Finalizada
-              </span>
             )}
           </div>
+
+          {itemsLoaded && unpricedItems.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setEditingItem(unpricedItems[0])}
+              className="note-warn mt-3 flex min-h-11 w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-[0.9375rem]"
+            >
+              <span>
+                <strong>{unpricedItems.length} sem preço</strong>, fora do total
+              </span>
+              <span className="shrink-0 font-bold underline underline-offset-4">
+                Completar
+              </span>
+            </button>
+          )}
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="mx-auto max-w-lg px-4 pt-4 pb-44 space-y-4">
-        {/* Completed Banner */}
+      {connectionNote && (
+        <p className="mx-auto w-full max-w-lg bg-slate-100 px-4 py-2 text-sm">
+          {connectionNote}
+        </p>
+      )}
+
+      <main className="mx-auto w-full max-w-lg flex-1 px-4 pb-6">
         {isCompleted && (
-          <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 space-y-1">
-            <div className="flex items-center gap-2 text-emerald-900">
-              <CheckCircle2
-                className="h-5 w-5 text-emerald-600"
-                aria-hidden="true"
-              />
-              <h2 className="text-sm font-bold">Compra finalizada</h2>
-            </div>
-            <p className="text-xs text-emerald-800/90">
-              {trip.completedAt
-                ? `Finalizada em ${formatDateBR(trip.completedAt)} • `
-                : ""}
-              {formatItemCount(items.length)} • Total{" "}
-              <span className="font-bold">{formatBRL(runningTotal)}</span>.
-              Você ainda pode tocar em qualquer item para corrigir valores — os
-              gráficos serão atualizados automaticamente.
-            </p>
-          </section>
+          <p className="meta pt-4">
+            <strong className="text-slate-900">Compra finalizada.</strong> Dá
+            para tocar em um item e corrigir o valor; os gráficos acompanham.
+          </p>
         )}
 
-        {/* Receipt Reconciliation Status Banner or Conferir nota CTA */}
-        {trip.receiptReconciliation ? (
-          (() => {
-            const rec = trip.receiptReconciliation;
-            const isOk =
-              rec.status === "matched" || rec.status === "applied";
-            const statusLabel =
-              rec.status === "applied"
-                ? "Ajustes aplicados"
-                : rec.status === "matched"
-                  ? "Nota conferida"
-                  : "Divergências na nota";
-            const deltaVal = rec.delta ?? 0;
-            const deltaLabel =
-              Math.abs(deltaVal) <= 0.05
-                ? formatBRL(0)
-                : `${deltaVal > 0 ? "+" : "-"}${formatBRL(Math.abs(deltaVal))}`;
-
-            return (
-              <section
-                aria-label="Status da conferência da nota fiscal"
-                className={`rounded-2xl border p-3.5 shadow-2xs space-y-2.5 ${
-                  isOk
-                    ? "border-emerald-200 bg-emerald-50/70"
-                    : "border-amber-300 bg-amber-50/80"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    {isOk ? (
-                      <CheckCircle2
-                        className="h-4 w-4 shrink-0 text-emerald-600"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <AlertTriangle
-                        className="h-4 w-4 shrink-0 text-amber-600"
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span
-                      className={`truncate text-sm font-bold ${
-                        isOk ? "text-emerald-900" : "text-amber-950"
-                      }`}
-                    >
-                      {statusLabel}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowReceiptSheet(true)}
-                    className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition active:scale-[0.98] ${
-                      isOk
-                        ? "border-emerald-300 bg-white text-emerald-800 hover:bg-emerald-50"
-                        : "border-amber-300 bg-white text-amber-900 hover:bg-amber-100/60"
-                    }`}
-                  >
-                    <ReceiptText className="h-3.5 w-3.5" aria-hidden="true" />
-                    Reavaliar nota
-                  </button>
-                </div>
-
-                <p
-                  className={`text-xs font-medium tabular-nums ${
-                    isOk ? "text-emerald-800/90" : "text-amber-900/90"
-                  }`}
-                >
-                  Nota: {formatBRL(rec.receiptTotal ?? 0)} · Lista:{" "}
-                  {formatBRL(rec.listTotal ?? 0)} · Dif: {deltaLabel}
-                </p>
-              </section>
-            );
-          })()
+        {reconciliation ? (
+          <ReconciliationSummary
+            reconciliation={reconciliation}
+            onReview={() => setShowReceiptSheet(true)}
+          />
         ) : isCompleted ? (
-          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3">
-            <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-                <ReceiptText className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <div className="min-w-0 flex-1 space-y-0.5">
-                <h3 className="text-sm font-bold text-slate-900">
-                  Conferir com Nota Fiscal
-                </h3>
-                <p className="text-xs leading-relaxed text-slate-500">
-                  Fotografe a nota do supermercado para comparar itens, preços e
-                  total pago automaticamente.
-                </p>
-              </div>
-            </div>
+          <section className="my-4 border-y border-slate-200 py-4">
+            <h2 className="title-md">Conferir com Nota Fiscal</h2>
+            <p className="meta mt-1 mb-3">
+              Fotografe a nota e veja, item a item, o que foi cobrado diferente
+              do que você anotou.
+            </p>
             <button
               type="button"
               onClick={() => setShowReceiptSheet(true)}
-              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-bold text-white shadow-xs transition hover:bg-emerald-700 active:scale-[0.99]"
+              className="btn btn-primary w-full"
             >
-              <ReceiptText className="h-4 w-4" aria-hidden="true" />
               Conferir nota
             </button>
           </section>
-        ) : items.length > 0 ? (
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => setShowReceiptSheet(true)}
-              className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-bold text-slate-700 shadow-2xs transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 active:scale-[0.98]"
-            >
-              <ReceiptText
-                className="h-4 w-4 text-emerald-600"
-                aria-hidden="true"
-              />
-              Conferir nota
-            </button>
-          </div>
         ) : null}
 
-        {actionError && (
-          <div
-            role="alert"
-            className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-sm font-medium text-rose-700"
-          >
-            {actionError}
-          </div>
-        )}
-
-        {voice.errorMessage && (
-          <div
-            role="alert"
-            className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-900"
-          >
-            {voice.errorMessage}
-          </div>
-        )}
-
-        {/* Live Item Table */}
-        <section aria-label="Itens da compra" className="space-y-2">
+        <section aria-label="Itens da compra">
           {!itemsLoaded && sortedItems.length === 0 ? (
-            <div className="flex items-center justify-center py-12">
+            <div className="flex justify-center py-12">
               <Loader2
-                className="h-6 w-6 animate-spin text-emerald-600"
-                aria-hidden="true"
+                className="h-6 w-6 animate-spin"
+                aria-label="Carregando itens"
               />
             </div>
           ) : sortedItems.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white/80 p-8 text-center space-y-2">
-              <p className="text-base font-bold text-slate-800">
-                Sua lista está vazia
+            <div className="space-y-3 py-10">
+              <p className="title-lg">Sua lista está vazia</p>
+              <p>
+                Toque em <strong>Falar</strong> e diga o produto, a quantidade e
+                o preço da etiqueta:
               </p>
-              <p className="text-sm text-slate-500">
-                Toque em <span className="font-semibold text-emerald-700">Falar</span>{" "}
-                para ditar itens direto na lista (ex.:{" "}
-                <em>&ldquo;2 leites condensados Moça 6 e 50 cada&rdquo;</em>) ou
-                use <span className="font-semibold text-slate-700">+ Manual</span>.
+              <p className="title-md">
+                &ldquo;dois leites condensados Moça, seis e cinquenta
+                cada&rdquo;
+              </p>
+              <p className="meta">
+                Pode falar vários, com uma pausa entre um e outro. Para digitar
+                campo por campo, use + Manual.
               </p>
             </div>
           ) : (
-            <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
+            <ul className="ruled -mx-4">
               {sortedItems.map((item) => {
-                const isNewest = item.id === lastAddedItemId;
                 const unitPriceLabel = formatUnitPriceLabel(item);
-                const missingPrice = item.totalPrice <= 0;
+                const change = isCompleted
+                  ? null
+                  : comparePriceWithHistory(
+                      productsByKey.get(item.canonicalKey),
+                      item.normalizedUnit,
+                      item.normalizedUnitPrice
+                    )?.percent;
+                const showChange =
+                  typeof change === "number" &&
+                  Math.abs(change) >= MIN_PRICE_CHANGE_PERCENT;
 
                 return (
                   <li key={item.id}>
@@ -757,57 +615,55 @@ export default function TripDetailPage() {
                       itemName={item.name}
                     >
                       <div
-                        className={`flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition active:bg-slate-100 ${
-                          isNewest
-                            ? "bg-emerald-50 hover:bg-emerald-100"
-                            : "bg-white hover:bg-slate-50"
+                        className={`flex min-h-[4.75rem] items-center justify-between gap-4 px-4 py-3 text-left active:bg-slate-100 ${
+                          item.id === lastAddedItemId
+                            ? "bg-emerald-50"
+                            : "bg-white"
                         }`}
                       >
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex items-center gap-1.5">
-                            <span className="truncate text-sm font-bold text-slate-900">
-                              {item.name}
-                            </span>
-                            {item.inputMethod === "voice" ? (
-                              <Mic
-                                className="h-3.5 w-3.5 shrink-0 text-emerald-600"
-                                aria-label="Adicionado por voz"
-                              />
-                            ) : (
-                              <Pencil
-                                className="h-3 w-3 shrink-0 text-slate-400"
-                                aria-label="Adicionado manualmente"
-                              />
-                            )}
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700">
+                        <div className="min-w-0 flex-1">
+                          <p className="line-clamp-2 text-[1.0625rem] font-semibold leading-snug">
+                            {item.name}
+                          </p>
+                          <p className="meta mt-0.5">
+                            <span>
                               {formatQuantity(item.quantity)}{" "}
-                              {item.unit === "l" ? "L" : item.unit}
+                              {formatUnit(item.unit)}
                             </span>
                             {item.brand && (
-                              <span className="truncate rounded-md bg-slate-100 px-1.5 py-0.5 font-medium text-slate-600">
-                                {item.brand}
-                              </span>
+                              <>
+                                {", "}
+                                <span>{item.brand}</span>
+                              </>
                             )}
-                            {unitPriceLabel && (
-                              <span className="tabular-nums text-slate-500">
-                                {unitPriceLabel}
-                              </span>
-                            )}
-                          </div>
+                          </p>
+                          {showChange && (
+                            <p
+                              className={`mt-0.5 text-sm font-semibold ${
+                                change > 0 ? "text-rose-700" : "text-emerald-700"
+                              }`}
+                            >
+                              {Math.abs(change)}%{" "}
+                              {change > 0 ? "acima" : "abaixo"} da última compra
+                            </p>
+                          )}
                         </div>
 
                         <div className="shrink-0 text-right">
-                          {missingPrice ? (
-                            <span className="inline-flex items-center rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-800">
-                              Definir preço
-                            </span>
+                          {item.totalPrice > 0 ? (
+                            <>
+                              <Price
+                                value={item.totalPrice}
+                                className="text-[1.875rem]"
+                              />
+                              {unitPriceLabel && (
+                                <p className="meta tabular-nums">
+                                  {unitPriceLabel}
+                                </p>
+                              )}
+                            </>
                           ) : (
-                            <span className="text-base font-extrabold tabular-nums text-slate-900">
-                              {formatBRL(item.totalPrice)}
-                            </span>
+                            <span className="tag-missing">Definir preço</span>
                           )}
                         </div>
                       </div>
@@ -818,116 +674,112 @@ export default function TripDetailPage() {
             </ul>
           )}
         </section>
-      </main>
 
-      {/* Transient Undo Snackbar for Voice Direct-Add & Swipe Delete */}
-      {undoBanner && (
-        <div
-          role="status"
-          aria-live="polite"
-          className={`fixed inset-x-0 z-40 mx-auto max-w-lg px-4 ${
-            showQuickVoiceText || voice.status === "listening"
-              ? "bottom-36"
-              : "bottom-24"
-          }`}
-        >
-          <div className="flex items-center justify-between gap-3 rounded-2xl bg-slate-900 px-4 py-3 text-white shadow-lg">
-            {undoBanner.kind === "added" ? (
-              <p className="min-w-0 truncate text-sm font-medium">
-                Adicionado:{" "}
-                <span className="font-bold">{undoBanner.name}</span>{" "}
-                <span className="text-emerald-300">
-                  (
-                  {undoBanner.totalPrice > 0
-                    ? formatBRL(undoBanner.totalPrice)
-                    : "sem preço"}
-                  )
-                </span>
-              </p>
-            ) : (
-              <p className="min-w-0 truncate text-sm font-medium">
-                Removido:{" "}
-                <span className="font-bold">{undoBanner.item.name}</span>
-              </p>
-            )}
+        {!isCompleted && !reconciliation && items.length > 0 && (
+          <div className="border-t border-slate-200 pt-2">
             <button
               type="button"
-              onClick={() => void handleUndoBannerAction()}
-              className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-xl bg-amber-400 px-3 text-xs font-extrabold text-slate-950 transition hover:bg-amber-300 active:scale-95"
+              onClick={() => setShowReceiptSheet(true)}
+              className="btn btn-text -ml-2"
             >
-              <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Desfazer
+              Já passou no caixa? Conferir nota
             </button>
           </div>
-        </div>
-      )}
+        )}
+      </main>
 
-      {/* Thumb-Reachable Bottom Dock */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/90 pb-[env(safe-area-inset-bottom)]">
-        <div className="mx-auto max-w-lg px-4 py-3 space-y-2.5">
+      {/* Dock: sticky rather than fixed, so the list never hides behind it. */}
+      <div className="sticky bottom-0 z-30 border-t border-slate-300 bg-white pb-[env(safe-area-inset-bottom)]">
+        {undoBanner && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="absolute inset-x-0 bottom-full"
+          >
+            <div className="mx-auto flex max-w-lg items-center justify-between gap-3 bg-slate-900 py-1 pr-2 pl-4 text-white">
+              <p className="min-w-0 truncate">
+                {undoBanner.kind === "added" ? (
+                  <>
+                    Adicionado: <strong>{undoBanner.name}</strong>,{" "}
+                    {undoBanner.totalPrice > 0
+                      ? formatBRL(undoBanner.totalPrice)
+                      : "sem preço"}
+                  </>
+                ) : (
+                  <>
+                    Removido: <strong>{undoBanner.item.name}</strong>
+                  </>
+                )}
+              </p>
+              <button
+                type="button"
+                onClick={() => void handleUndoBannerAction()}
+                className="min-h-12 shrink-0 px-3 font-bold text-amber-400 underline underline-offset-4 focus-visible:outline-white"
+              >
+                Desfazer
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="mx-auto max-w-lg space-y-2.5 px-4 py-3">
+          {dockError && (
+            <p role="alert" className="note note-error">
+              {dockError}
+            </p>
+          )}
+
           {voice.status === "listening" && (
-            <div
+            <p
               role="status"
               aria-live="polite"
-              className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-900"
+              className="flex items-center justify-between gap-3 text-[0.9375rem]"
             >
-              <span className="flex items-center gap-2 truncate">
-                <span
-                  className={`h-2 w-2 shrink-0 rounded-full ${
-                    voice.isSpeechDetected
-                      ? "bg-emerald-500 animate-ping"
-                      : "bg-rose-500 animate-pulse"
-                  }`}
-                />
+              <span className="font-semibold text-rose-700">
                 {voice.isSpeechDetected
-                  ? "Ouvindo sua fala..."
-                  : "Microfone aberto · dê uma pausa para enviar cada item"}
+                  ? "Ouvindo..."
+                  : "Pode falar. Faça uma pausa entre os itens."}
               </span>
               {voice.pendingCount > 0 && (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-emerald-700 shadow-2xs">
-                  <Loader2
-                    className="h-3 w-3 animate-spin"
-                    aria-hidden="true"
-                  />
-                  +{voice.pendingCount}
-                </span>
+                <span className="shrink-0">anotando {voice.pendingCount}</span>
               )}
-            </div>
+            </p>
           )}
 
           {showQuickVoiceText && (
-            <form
-              onSubmit={handleQuickVoiceSubmit}
-              className="flex items-center gap-2"
-            >
+            <form onSubmit={handleQuickVoiceSubmit} className="flex gap-2">
               <input
                 type="text"
                 aria-label="Frase por voz"
+                autoComplete="off"
+                enterKeyHint="send"
                 value={quickVoiceDraft}
                 onChange={(e) => setQuickVoiceDraft(e.target.value)}
-                placeholder='Ex.: "2 leites condensados Moça 6 e 50 cada"'
-                className="min-h-11 flex-1 rounded-xl border border-slate-300 bg-slate-50 px-3 text-base text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                placeholder="2 leites Moça 6,50 cada"
+                className="field flex-1"
               />
               <button
                 type="submit"
                 aria-label="Enviar frase"
-                disabled={voice.status === "processing" || !quickVoiceDraft.trim()}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
+                disabled={
+                  voice.status === "processing" || !quickVoiceDraft.trim()
+                }
+                className="btn btn-outline shrink-0"
               >
                 {voice.status === "processing" ? (
                   <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
                 ) : (
-                  <Send className="h-5 w-5" aria-hidden="true" />
+                  "Anotar"
                 )}
               </button>
             </form>
           )}
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-stretch gap-2">
             <button
               type="button"
               onClick={() => setManualOpen(true)}
-              className="flex min-h-13 shrink-0 items-center justify-center rounded-2xl border border-slate-300 bg-white px-4 text-sm font-bold text-slate-800 shadow-2xs transition hover:bg-slate-50 active:scale-[0.98]"
+              className="btn btn-outline min-h-14 shrink-0 px-3"
             >
               + Manual
             </button>
@@ -936,30 +788,24 @@ export default function TripDetailPage() {
               type="button"
               onClick={voice.toggleVoice}
               disabled={voice.status === "processing"}
-              className={`flex min-h-13 flex-1 items-center justify-center gap-2 rounded-2xl px-4 text-base font-extrabold text-white shadow-md transition active:scale-[0.98] disabled:opacity-70 ${
-                voice.status === "listening"
-                  ? "bg-rose-600 shadow-rose-600/30 hover:bg-rose-700"
-                  : "bg-emerald-600 shadow-emerald-600/25 hover:bg-emerald-700"
+              className={`btn min-h-14 flex-1 text-lg ${
+                voice.status === "listening" ? "btn-danger" : "btn-primary"
               }`}
             >
               {voice.status === "listening" ? (
                 <>
-                  <span className="h-2.5 w-2.5 animate-ping rounded-full bg-white" />
                   <Square className="h-4 w-4 fill-current" aria-hidden="true" />
-                  <span>Parar microfone</span>
+                  Parar
                 </>
               ) : voice.status === "processing" ? (
                 <>
-                  <Loader2
-                    className="h-5 w-5 animate-spin"
-                    aria-hidden="true"
-                  />
-                  <span>Processando...</span>
+                  <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+                  Anotando...
                 </>
               ) : (
                 <>
-                  <Mic className="h-5 w-5" aria-hidden="true" />
-                  <span>Falar</span>
+                  <Mic className="h-6 w-6" aria-hidden="true" />
+                  Falar
                 </>
               )}
             </button>
@@ -969,20 +815,19 @@ export default function TripDetailPage() {
               onClick={() => setShowQuickVoiceText((prev) => !prev)}
               aria-label="Digitar frase de voz"
               aria-expanded={showQuickVoiceText}
-              title="Digitar frase natural (ex.: 2 leites 6 e 50 cada)"
-              className={`flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl border transition active:scale-[0.98] ${
+              className={`btn min-h-14 shrink-0 flex-col gap-0.5 px-3 text-xs ${
                 showQuickVoiceText
-                  ? "border-emerald-600 bg-emerald-50 text-emerald-700"
-                  : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
+                  ? "bg-slate-900 text-white"
+                  : "btn-outline"
               }`}
             >
-              <Keyboard className="h-5 w-5" aria-hidden="true" />
+              <MessageSquareText className="h-5 w-5" aria-hidden="true" />
+              Frase
             </button>
           </div>
         </div>
       </div>
 
-      {/* Modals */}
       <ManualAddSheet
         open={manualOpen}
         products={products}
@@ -993,10 +838,63 @@ export default function TripDetailPage() {
       <ItemEditorSheet
         item={editingItem}
         products={products}
+        showHistory={!isCompleted}
         onClose={() => setEditingItem(null)}
         onSave={handleSaveEditedItem}
-        onDelete={handleDeleteItem}
+        onDelete={async () => {
+          if (editingItem) await handleDeleteItem(editingItem);
+        }}
       />
+
+      {confirmingComplete && (
+        <Sheet
+          titleId="complete-trip-title"
+          title={
+            unpricedItems.length === 1
+              ? "Falta o preço de 1 item"
+              : `Falta o preço de ${unpricedItems.length} itens`
+          }
+          description={`O total de ${formatBRL(runningTotal)} não inclui ${
+            unpricedItems.length === 1 ? "este item" : "estes itens"
+          }.`}
+          dismissible={!completing}
+          onClose={() => setConfirmingComplete(false)}
+          footer={
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                disabled={completing || unpricedItems.length === 0}
+                onClick={() => {
+                  setConfirmingComplete(false);
+                  setEditingItem(unpricedItems[0]);
+                }}
+                className="btn btn-primary"
+              >
+                Completar preços
+              </button>
+              <button
+                type="button"
+                disabled={completing}
+                onClick={() => void handleCompleteTrip()}
+                className="btn btn-text"
+              >
+                {completing && (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                )}
+                Finalizar mesmo assim
+              </button>
+            </div>
+          }
+        >
+          <ul className="ruled">
+            {unpricedItems.map((item) => (
+              <li key={item.id} className="py-2.5 font-semibold">
+                {item.name}
+              </li>
+            ))}
+          </ul>
+        </Sheet>
+      )}
 
       {household && (
         <ReceiptReconciliationSheet
@@ -1012,5 +910,59 @@ export default function TripDetailPage() {
         />
       )}
     </div>
+  );
+}
+
+function ReconciliationSummary({
+  reconciliation,
+  onReview,
+}: {
+  reconciliation: ReceiptReconciliation;
+  onReview: () => void;
+}) {
+  const isOk =
+    reconciliation.status === "matched" || reconciliation.status === "applied";
+  const delta = reconciliation.delta ?? 0;
+  const label =
+    reconciliation.status === "applied"
+      ? "Ajustes aplicados"
+      : reconciliation.status === "matched"
+        ? "Nota conferida"
+        : "Divergências na nota";
+
+  return (
+    <section
+      aria-label="Status da conferência da nota fiscal"
+      className={`my-4 ${isOk ? "border-y border-slate-200 py-3" : "note note-warn"}`}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="title-md">{label}</h2>
+        <button type="button" onClick={onReview} className="btn btn-text">
+          Reavaliar nota
+        </button>
+      </div>
+      <dl className="grid grid-cols-3 gap-2 tabular-nums">
+        <div>
+          <dt className="text-sm">Anotado</dt>
+          <dd className="font-bold">
+            {formatBRL(reconciliation.listTotal ?? 0)}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-sm">Cobrado</dt>
+          <dd className="font-bold">
+            {formatBRL(reconciliation.receiptTotal ?? 0)}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-sm">Diferença</dt>
+          <dd className="font-bold">
+            {Math.abs(delta) <= 0.05
+              ? formatBRL(0)
+              : `${delta > 0 ? "+" : "-"}${formatBRL(Math.abs(delta))}`}
+          </dd>
+        </div>
+      </dl>
+    </section>
   );
 }

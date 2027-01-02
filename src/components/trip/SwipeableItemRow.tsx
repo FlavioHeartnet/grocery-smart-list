@@ -162,9 +162,9 @@ export function SwipeableItemRow({
             onDelete();
           }}
           aria-label={`Excluir ${itemName}`}
-          className="flex h-full w-full flex-col items-center justify-center gap-1 bg-rose-600 px-2 text-xs font-bold text-white transition hover:bg-rose-700 active:bg-rose-800"
+          className="flex h-full w-full flex-col items-center justify-center gap-1 bg-rose-600 px-2 text-sm font-bold text-white active:bg-rose-800 focus-visible:-outline-offset-4 focus-visible:outline-white"
         >
-          <Trash2 className="h-4 w-4" aria-hidden="true" />
+          <Trash2 className="h-5 w-5" aria-hidden="true" />
           <span>Excluir</span>
         </button>
       </div>
@@ -195,7 +195,7 @@ export function SwipeableItemRow({
             : "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)",
           touchAction: "pan-y",
         }}
-        className="relative z-10 w-full cursor-pointer select-none bg-white"
+        className="relative z-10 w-full cursor-pointer select-none bg-white focus-visible:-outline-offset-4"
       >
         {children}
       </div>
