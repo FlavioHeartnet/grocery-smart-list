@@ -369,6 +369,11 @@
   }
 }
 
+/* Set before first paint by layout.tsx, so a reload does not flash the splash. */
+html[data-splash-seen] .app-splash {
+  display: none;
+}
+
 @keyframes sheet-in {
   from {
     transform: translateY(1.5rem);

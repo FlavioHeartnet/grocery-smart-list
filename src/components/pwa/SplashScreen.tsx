@@ -2,8 +2,12 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
+import { SPLASH_STORAGE_KEY } from "@/lib/splash";
 
-export const SPLASH_STORAGE_KEY = "grocery_splash_shown";
+export { SPLASH_STORAGE_KEY };
+
+/** When the finished screen starts to leave; it is complete at about 1.15s. */
+const EXIT_AT = 2.1;
 
 // Exact path lengths for the icon.svg cart strokes (computed for SSR/jsdom safety)
 const HANDLE_PATH_LENGTH = 56;
@@ -266,7 +270,7 @@ export function SplashScreen() {
           progressFillRef.current,
           {
             scaleX: 1,
-            duration: 1.25,
+            duration: 1.9,
             ease: "power2.inOut",
           },
           0.12
@@ -280,7 +284,7 @@ export function SplashScreen() {
             duration: 0.32,
             ease: "power2.in",
           },
-          1.38
+          EXIT_AT
         )
         .to(
           rootRef.current,
@@ -289,7 +293,7 @@ export function SplashScreen() {
             duration: 0.34,
             ease: "power2.inOut",
           },
-          1.38
+          EXIT_AT
         );
     }, rootRef);
 
@@ -309,7 +313,7 @@ export function SplashScreen() {
       role="status"
       aria-label="Carregando Lista Smart"
       data-testid="app-splash-screen"
-      className="fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden bg-amber-400 px-6 text-slate-900 select-none"
+      className="app-splash fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden bg-amber-400 px-6 text-slate-900 select-none"
     >
       <div className="relative flex flex-col items-center">
         {/* Expanding voice/smart pulse rings */}

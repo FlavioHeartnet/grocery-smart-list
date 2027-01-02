@@ -4,7 +4,11 @@ import { ServiceWorkerRegister } from "@/components/pwa/ServiceWorkerRegister";
 import { SplashScreen } from "@/components/pwa/SplashScreen";
 import { AppProvider } from "@/context/AppContext";
 import { getFirebaseConfigFromEnv } from "@/lib/firebase/config";
+import { SPLASH_STORAGE_KEY } from "@/lib/splash";
 import "./globals.css";
+
+// The server always sends the splash; React can only remove it after hydrating.
+const HIDE_SEEN_SPLASH = `try{if(sessionStorage.getItem("${SPLASH_STORAGE_KEY}")==="1")document.documentElement.dataset.splashSeen=""}catch{}`;
 
 const poppins = Poppins({
   subsets: ["latin"],
@@ -51,8 +55,14 @@ export default function RootLayout({
   const firebaseConfig = getFirebaseConfigFromEnv();
 
   return (
-    <html lang="pt-BR" className={poppins.variable}>
+    <html
+      lang="pt-BR"
+      className={poppins.variable}
+      // The script below may add data-splash-seen before React hydrates.
+      suppressHydrationWarning
+    >
       <body className="antialiased">
+        <script dangerouslySetInnerHTML={{ __html: HIDE_SEEN_SPLASH }} />
         <SplashScreen />
         <ServiceWorkerRegister />
         <AppProvider firebaseConfig={firebaseConfig}>{children}</AppProvider>
