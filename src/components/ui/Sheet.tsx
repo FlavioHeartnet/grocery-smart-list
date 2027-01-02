@@ -79,7 +79,11 @@ export function Sheet({
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
       document.body.style.overflow = previousOverflow;
-      if (opener?.isConnected) {
+      // Removing the panel drops focus on body. Anywhere else means the next
+      // sheet already took it (or StrictMode is replaying this effect).
+      const focusWasDropped =
+        !document.activeElement || document.activeElement === document.body;
+      if (focusWasDropped && opener?.isConnected) {
         opener.focus({ preventScroll: true });
       }
     };

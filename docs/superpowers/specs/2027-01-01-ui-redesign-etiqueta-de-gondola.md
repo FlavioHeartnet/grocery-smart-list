@@ -47,6 +47,9 @@ Tipografia: Archivo condensada para preços e títulos; fonte do sistema no rest
 - "Última compra" compara pelo produto normalizado e pode misturar marcas. Por isso o texto
   informa o fato ("12% acima da última compra") e não recomenda nada.
 - A animação de abertura foi mantida, com cores do novo sistema.
+- O aviso de item sem preço também vale para "Finalizar" na tela inicial.
+- Removidos: os atalhos dos 5 produtos mais comprados no gráfico de preços (o seletor lista os
+  mesmos produtos) e a contagem de produtos em Gastos.
 
 ## Base da pesquisa
 

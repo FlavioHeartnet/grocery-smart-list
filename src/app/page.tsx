@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2, Trash2 } from "lucide-react";
@@ -11,7 +11,7 @@ import { Sheet } from "@/components/ui/Sheet";
 import { useApp } from "@/context/AppContext";
 import { formatItemCount } from "@/lib/format";
 import { formatDateBR } from "@/lib/normalization";
-import type { ShoppingTrip } from "@/types/grocery";
+import type { ShoppingItem, ShoppingTrip } from "@/types/grocery";
 
 function isFromPreviousCalendarDay(
   isoDate: string,
@@ -41,6 +41,9 @@ function HomeContent() {
     useState<ShoppingTrip | null>(null);
   const [deletingTripId, setDeletingTripId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [staleTripItems, setStaleTripItems] = useState<ShoppingItem[]>([]);
+  const [confirmingFinalize, setConfirmingFinalize] = useState(false);
 
   const recentSupermarkets = useMemo(() => {
     const seen = new Set<string>();
@@ -73,6 +76,25 @@ function HomeContent() {
     [activeTrips]
   );
 
+  // Loaded ahead of the tap so the unpriced warning never delays finalizing: if
+  // the items cannot be read, the button still works, just without the warning.
+  const staleTripId = staleActiveTrip?.id;
+  useEffect(() => {
+    setStaleTripItems([]);
+    setConfirmingFinalize(false);
+    if (!household?.id || !staleTripId) return;
+    return repository.subscribeTripItems(
+      household.id,
+      staleTripId,
+      setStaleTripItems,
+      (err) => console.error("Failed to read the open trip's items:", err)
+    );
+  }, [household?.id, repository, staleTripId]);
+
+  const staleUnpricedItems = staleTripItems.filter(
+    (item) => !(item.totalPrice > 0)
+  );
+
   // The reminder already shows the stale trip, so the list does not repeat it.
   const otherActiveTrips = activeTrips.filter((t) => t !== staleActiveTrip);
 
@@ -81,7 +103,7 @@ function HomeContent() {
     if (!household || !user || creating) return;
 
     setCreating(true);
-    setErrorMessage(null);
+    setCreateError(null);
     try {
       const trimmed = supermarketName.trim();
       const trip = await repository.createTrip(household.id, {
@@ -91,7 +113,7 @@ function HomeContent() {
       setSupermarketName("");
       router.push(`/trips/${trip.id}`);
     } catch (err) {
-      setErrorMessage(
+      setCreateError(
         err instanceof Error
           ? err.message
           : "Não foi possível iniciar a compra."
@@ -114,6 +136,7 @@ function HomeContent() {
       );
     } finally {
       setFinalizingId(null);
+      setConfirmingFinalize(false);
     }
   };
 
@@ -177,7 +200,10 @@ function HomeContent() {
             </button>
             <button
               type="button"
-              onClick={() => void handleFinalizeStaleTrip(staleActiveTrip.id)}
+              onClick={() => {
+                if (staleUnpricedItems.length > 0) setConfirmingFinalize(true);
+                else void handleFinalizeStaleTrip(staleActiveTrip.id);
+              }}
               disabled={finalizingId === staleActiveTrip.id}
               className="btn btn-outline"
             >
@@ -286,6 +312,12 @@ function HomeContent() {
           </div>
         )}
 
+        {createError && (
+          <p role="alert" className="note note-error">
+            {createError}
+          </p>
+        )}
+
         <button
           type="submit"
           disabled={creating || !household}
@@ -365,6 +397,58 @@ function HomeContent() {
           </ul>
         )}
       </section>
+
+      {confirmingFinalize && staleActiveTrip && staleUnpricedItems.length > 0 && (
+        <Sheet
+          titleId="finalize-unpriced-title"
+          title={
+            staleUnpricedItems.length === 1
+              ? "Falta o preço de 1 item"
+              : `Falta o preço de ${staleUnpricedItems.length} itens`
+          }
+          description={`${
+            staleUnpricedItems.length === 1 ? "Ele fica" : "Eles ficam"
+          } fora do total da compra.`}
+          dismissible={!finalizingId}
+          onClose={() => setConfirmingFinalize(false)}
+          footer={
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                disabled={Boolean(finalizingId)}
+                onClick={() => router.push(`/trips/${staleActiveTrip.id}`)}
+                className="btn btn-primary"
+              >
+                Abrir e completar preços
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(finalizingId)}
+                onClick={() =>
+                  void handleFinalizeStaleTrip(staleActiveTrip.id)
+                }
+                className="btn btn-text"
+              >
+                {finalizingId === staleActiveTrip.id && (
+                  <Loader2
+                    className="h-4 w-4 animate-spin"
+                    aria-hidden="true"
+                  />
+                )}
+                Finalizar mesmo assim
+              </button>
+            </div>
+          }
+        >
+          <ul className="ruled">
+            {staleUnpricedItems.map((item) => (
+              <li key={item.id} className="py-2.5 font-semibold">
+                {item.name}
+              </li>
+            ))}
+          </ul>
+        </Sheet>
+      )}
 
       {pendingDeleteTrip && (
         <Sheet

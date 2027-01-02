@@ -272,7 +272,7 @@ export default function TripDetailPage() {
     await repository.updateItem(household.id, tripId, itemId, updates);
   };
 
-  /** Every item removal goes through here, so every one of them can be undone. */
+  /** Removals by swipe or from the editor; both can be undone. */
   const handleDeleteItem = async (item: ShoppingItem) => {
     if (!household || !tripId) return;
     setActionError(null);
@@ -372,6 +372,12 @@ export default function TripDetailPage() {
     }
   };
 
+  // Someone else in the household may price the items or finish the trip meanwhile.
+  const canWarnUnpriced = trip?.status === "active" && unpricedItems.length > 0;
+  useEffect(() => {
+    if (!canWarnUnpriced) setConfirmingComplete(false);
+  }, [canWarnUnpriced]);
+
   const handleFinalizeClick = () => {
     if (unpricedItems.length > 0) {
       setConfirmingComplete(true);
@@ -419,7 +425,6 @@ export default function TripDetailPage() {
 
   const isCompleted = trip.status === "completed";
   const reconciliation = trip.receiptReconciliation;
-  const dockError = actionError ?? voice.errorMessage;
   const connectionNote = !isOnline
     ? isDemoMode
       ? "Sem internet. Tudo continua salvo neste celular."
@@ -481,14 +486,14 @@ export default function TripDetailPage() {
             </div>
           </div>
 
-          <div className="flex items-end justify-between gap-3">
-            <div className="min-w-0">
-              <p className="meta">
-                {isCompleted ? "Total" : "Total até agora"},{" "}
-                <span>{formatItemCount(items.length)}</span>
-              </p>
-              <Price value={runningTotal} className="mt-1 text-[2.75rem]" />
-            </div>
+          <p className="meta">
+            {isCompleted ? "Total" : "Total até agora"},{" "}
+            <span>{formatItemCount(items.length)}</span>, desde{" "}
+            <span>{formatDateBR(trip.startedAt)}</span>
+          </p>
+          {/* Wraps so a long total pushes the button down instead of under it. */}
+          <div className="mt-1 flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
+            <Price value={runningTotal} className="text-[2.75rem]" />
 
             {isCompleted ? (
               <p className="meta pb-1 text-right">
@@ -723,9 +728,14 @@ export default function TripDetailPage() {
         )}
 
         <div className="mx-auto max-w-lg space-y-2.5 px-4 py-3">
-          {dockError && (
+          {actionError && (
             <p role="alert" className="note note-error">
-              {dockError}
+              {actionError}
+            </p>
+          )}
+          {voice.errorMessage && (
+            <p role="alert" className="note note-error">
+              {voice.errorMessage}
             </p>
           )}
 
@@ -842,11 +852,14 @@ export default function TripDetailPage() {
         onClose={() => setEditingItem(null)}
         onSave={handleSaveEditedItem}
         onDelete={async () => {
-          if (editingItem) await handleDeleteItem(editingItem);
+          if (!editingItem) return;
+          // Undo must restore the latest version, not the one the editor opened.
+          const current = items.find((item) => item.id === editingItem.id);
+          await handleDeleteItem(current ?? editingItem);
         }}
       />
 
-      {confirmingComplete && (
+      {confirmingComplete && canWarnUnpriced && (
         <Sheet
           titleId="complete-trip-title"
           title={
@@ -863,7 +876,7 @@ export default function TripDetailPage() {
             <div className="flex flex-col gap-2">
               <button
                 type="button"
-                disabled={completing || unpricedItems.length === 0}
+                disabled={completing}
                 onClick={() => {
                   setConfirmingComplete(false);
                   setEditingItem(unpricedItems[0]);

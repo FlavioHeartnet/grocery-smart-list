@@ -32,11 +32,27 @@ const EMPTY_DRAFT: ItemDraft = {
   totalPriceText: "",
 };
 
+/**
+ * Unit price before rounding, when the saved unit price is just the rounded
+ * total / quantity (3 for 10,00 is stored as 3,33). Scaling from it keeps the
+ * total exact. A larger gap is a real discount, so the typed price stands.
+ */
+function unroundedUnitPrice(draft: ItemDraft): number | null {
+  const qty = parseDecimalInput(draft.quantityText);
+  const unitPrice = parseDecimalInput(draft.unitPriceText);
+  const total = parseDecimalInput(draft.totalPriceText);
+  if (!(qty > 0 && unitPrice > 0 && total > 0)) return null;
+  return round2(total / qty) === round2(unitPrice) ? total / qty : null;
+}
+
 /** Form state shared by the add and edit sheets; keeps unit and total price in step. */
 export function useItemDraft(initial: Partial<ItemDraft> = {}) {
   const [draft, setDraft] = useState<ItemDraft>({ ...EMPTY_DRAFT, ...initial });
   const [lastPriceEdited, setLastPriceEdited] = useState<"unit" | "total">(
     "unit"
+  );
+  const [exactUnitPrice, setExactUnitPrice] = useState(() =>
+    unroundedUnitPrice(draft)
   );
 
   const patch = (changes: Partial<ItemDraft>) =>
@@ -47,7 +63,8 @@ export function useItemDraft(initial: Partial<ItemDraft> = {}) {
     const changes: Partial<ItemDraft> = { quantityText };
     if (qty > 0) {
       if (lastPriceEdited === "unit") {
-        const unitPrice = parseDecimalInput(draft.unitPriceText);
+        const unitPrice =
+          exactUnitPrice ?? parseDecimalInput(draft.unitPriceText);
         if (unitPrice > 0) {
           changes.totalPriceText = formatInputDecimal(round2(unitPrice * qty));
         }
@@ -63,6 +80,7 @@ export function useItemDraft(initial: Partial<ItemDraft> = {}) {
 
   const setUnitPrice = (unitPriceText: string) => {
     setLastPriceEdited("unit");
+    setExactUnitPrice(null);
     const unitPrice = parseDecimalInput(unitPriceText);
     const qty = parseDecimalInput(draft.quantityText) || 1;
     patch({

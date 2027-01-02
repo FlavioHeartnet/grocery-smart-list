@@ -51,6 +51,8 @@ function SpendingTooltip({ active, payload }: CustomTooltipProps) {
 }
 
 export function SpendingByDayChart({ data }: SpendingByDayChartProps) {
+  // Five digits need more room than the usual three or four.
+  const axisWidth = data.some((day) => day.totalAmount >= 9000) ? 54 : 40;
   const recentDays = [...data].reverse().slice(0, 4);
 
   return (
@@ -80,7 +82,7 @@ export function SpendingByDayChart({ data }: SpendingByDayChartProps) {
                   tick={CHART.tick}
                   axisLine={false}
                   tickLine={false}
-                  width={40}
+                  width={axisWidth}
                 />
                 <Tooltip
                   content={<SpendingTooltip />}

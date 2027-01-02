@@ -41,7 +41,7 @@ npm run dev
 
 Acesse `http://localhost:3000`.
 
-> **Modo Demo / Local**: se as variáveis do Firebase não estiverem preenchidas no `.env.local`, o app inicia automaticamente em **Modo local** (usando `localStorage`). No **Dashboard** ou na aba **Família**, clique em **"Carregar dados de exemplo (3 meses)"** para explorar os gráficos imediatamente.
+> **Modo Demo / Local**: se as variáveis do Firebase não estiverem preenchidas no `.env.local`, o app inicia automaticamente em **Modo local** (usando `localStorage`). Na aba **Gastos** ou na aba **Família**, clique em **"Carregar dados de exemplo (3 meses)"** para explorar os gráficos imediatamente.
 
 ### Scripts úteis
 
