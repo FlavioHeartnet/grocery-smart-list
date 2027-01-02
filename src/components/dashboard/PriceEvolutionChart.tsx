@@ -55,7 +55,7 @@ function PriceTooltip({ active, payload, normalizedUnit }: CustomTooltipProps) {
   const point = payload[0].payload;
 
   return (
-    <div className="rounded-md border border-slate-900 bg-white px-3 py-2 text-sm">
+    <div className="rounded-xl bg-white px-3 py-2 text-sm shadow-card">
       <p>{point.label}</p>
       <p className="font-bold">
         {formatPricePerUnit(point.normalizedUnitPrice, normalizedUnit)}
@@ -92,8 +92,8 @@ export function PriceEvolutionChart({
     (series.maxPrice ?? 0) - (series.minPrice ?? 0) < CENTS_AXIS_SPREAD;
 
   return (
-    <section aria-label="Evolução de preços" className="space-y-4">
-      <h2 className="title-lg">Evolução de preços</h2>
+    <section aria-label="Evolução de preços" className="card space-y-4 p-5">
+      <h2 className="title-md">Evolução de preços</h2>
 
       <div>
         <label htmlFor="price-evolution-product" className="label">
@@ -143,8 +143,8 @@ export function PriceEvolutionChart({
       ) : (
         <>
           <div>
-            <div className="flex items-end gap-1.5">
-              <Price value={series.latestPrice} className="text-[2.75rem]" />
+            <div className="flex flex-wrap items-end gap-1.5">
+              <Price value={series.latestPrice} className="text-[2rem]" />
               <span className="meta">/{formatUnit(unit)} na última compra</span>
             </div>
             {change !== null && (
@@ -201,11 +201,11 @@ export function PriceEvolutionChart({
                   type="linear"
                   dataKey="normalizedUnitPrice"
                   name={`Preço (/${formatUnit(unit)})`}
-                  stroke={CHART.mark}
-                  strokeWidth={2.5}
+                  stroke={CHART.line}
+                  strokeWidth={3}
                   isAnimationActive={false}
-                  dot={{ r: 4, fill: CHART.mark, strokeWidth: 2, stroke: "#fff" }}
-                  activeDot={{ r: 6, fill: CHART.markStrong }}
+                  dot={{ r: 4, fill: CHART.line, strokeWidth: 2, stroke: "#fff" }}
+                  activeDot={{ r: 6, fill: CHART.lineStrong }}
                 />
               </LineChart>
             </ResponsiveContainer>
@@ -228,7 +228,7 @@ export function PriceEvolutionChart({
                       {point.label}, {point.brand || point.itemName}
                     </p>
                   </div>
-                  <span className="shrink-0 font-bold tabular-nums">
+                  <span className="shrink-0 font-semibold">
                     {formatPricePerUnit(point.normalizedUnitPrice, unit)}
                   </span>
                 </li>

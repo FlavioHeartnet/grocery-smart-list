@@ -1,66 +1,65 @@
 @import "tailwindcss";
 
 /*
- * Etiqueta de gôndola. Each colour has one job:
- *   emerald = action   amber = missing price / needs attention
- *   rose    = delete, recording, error, price went up
- *   slate   = ink, rules and paper
+ * Global Styleguide. The named colours come straight from the guide:
+ *   amber-400   #FECC4C  primary            slate-900  #040404  ink
+ *   rose-600    #FF7648  attention, delete  slate-500  #494D6D  secondary text
+ *   emerald-500 #5EB14E  success            slate-400  #9295A3  placeholders, icons
+ *   blue-500    #3085FF  links, info        slate-50   #F9FAFF  page background
+ *
+ * The darker -700 steps are for text: the guide's own orange, green and blue do
+ * not reach 4.5:1 on white. Text on amber-400 and rose-600 is always ink.
  */
 @theme {
-  --color-emerald-50: #e9f4ee;
-  --color-emerald-100: #d2e8dc;
-  --color-emerald-200: #a5d0b9;
-  --color-emerald-300: #6fb391;
-  --color-emerald-500: #16805a;
-  --color-emerald-600: #006b48;
-  --color-emerald-700: #00573a;
-  --color-emerald-800: #00452e;
-  --color-emerald-900: #003523;
+  --color-amber-50: #fff9ea;
+  --color-amber-100: #fff1cf;
+  --color-amber-200: #ffe5a6;
+  --color-amber-400: #fecc4c;
+  --color-amber-500: #ffba27;
+  --color-amber-700: #a87400;
 
-  --color-amber-50: #fff8d6;
-  --color-amber-100: #fff0a8;
-  --color-amber-300: #ffe04a;
-  --color-amber-400: #ffd60a;
-  --color-amber-600: #8a6a00;
-  --color-amber-900: #4a3900;
+  --color-rose-50: #fff3ef;
+  --color-rose-100: #ffe3da;
+  --color-rose-200: #ffc8b6;
+  --color-rose-600: #ff7648;
+  --color-rose-700: #b93a10;
+  --color-rose-800: #9a2e0a;
 
-  --color-rose-50: #fdeeec;
-  --color-rose-200: #f2b8b1;
-  --color-rose-600: #c02a1c;
-  --color-rose-700: #a32015;
-  --color-rose-800: #861a11;
+  --color-emerald-50: #f0f9ee;
+  --color-emerald-100: #dff1db;
+  --color-emerald-500: #5eb14e;
+  --color-emerald-700: #2f7722;
 
-  --color-slate-50: #f4f6f4;
-  --color-slate-100: #e9ede9;
-  --color-slate-200: #d6dcd7;
-  --color-slate-300: #b4bdb6;
-  --color-slate-400: #848f87;
-  --color-slate-500: #59645c;
-  --color-slate-600: #465049;
-  --color-slate-700: #353e38;
-  --color-slate-800: #252c27;
-  --color-slate-900: #161b18;
+  --color-blue-50: #eef5ff;
+  --color-blue-100: #dceaff;
+  --color-blue-500: #3085ff;
+  --color-blue-700: #1260cc;
 
-  --font-display: var(--font-archivo), "Arial Narrow", system-ui, sans-serif;
+  --color-slate-50: #f9faff;
+  --color-slate-100: #f1f3fb;
+  --color-slate-200: #e5e7f1;
+  --color-slate-300: #cfd2df;
+  --color-slate-400: #9295a3;
+  --color-slate-500: #494d6d;
+  --color-slate-600: #494d6d;
+  --color-slate-700: #494d6d;
+  --color-slate-900: #040404;
+
+  --font-sans: var(--font-poppins), system-ui, sans-serif;
+  --shadow-card: 0 1px 2px rgb(73 77 109 / 0.06), 0 8px 24px rgb(73 77 109 / 0.08);
 }
 
 @layer base {
   html,
   body {
-    background: #fff;
+    background: var(--color-slate-50);
     color: var(--color-slate-900);
     -webkit-tap-highlight-color: transparent;
   }
 
   body {
     min-height: 100dvh;
-    font-family:
-      system-ui,
-      -apple-system,
-      BlinkMacSystemFont,
-      "Segoe UI",
-      Roboto,
-      sans-serif;
+    font-family: var(--font-sans);
   }
 
   button:not(:disabled),
@@ -74,30 +73,32 @@
   }
 
   input[type="checkbox"] {
-    accent-color: var(--color-emerald-600);
+    accent-color: var(--color-slate-900);
   }
 }
 
 @layer components {
-  /* Type */
+  /* Type: Title 1-4, Body, Caption */
+  .title-xl,
   .title-lg,
   .title-md {
-    font-family: var(--font-display);
-    font-stretch: 88%;
-    font-weight: 700;
-    line-height: 1.15;
-    letter-spacing: -0.005em;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
     text-wrap: balance;
+  }
+  .title-xl {
+    font-size: 1.75rem;
   }
   .title-lg {
     font-size: 1.5rem;
   }
   .title-md {
-    font-size: 1.1875rem;
+    font-size: 1.125rem;
   }
   .meta {
     font-size: 0.875rem;
-    line-height: 1.35;
+    line-height: 1.4;
     color: var(--color-slate-500);
   }
 
@@ -105,24 +106,52 @@
   .price {
     display: inline-flex;
     align-items: flex-start;
-    font-family: var(--font-display);
-    font-stretch: 75%;
-    font-weight: 800;
-    font-variant-numeric: tabular-nums;
-    line-height: 0.95;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1;
     white-space: nowrap;
   }
   .price-symbol {
     align-self: flex-end;
-    margin-right: 0.22em;
+    margin-right: 0.25em;
     font-size: 0.5em;
     font-weight: 600;
-    line-height: 1.25;
+    letter-spacing: 0;
+    line-height: 1.35;
   }
   .price-cents {
-    margin-left: 0.06em;
+    margin-left: 0.04em;
     font-size: 0.56em;
-    line-height: 1.05;
+    font-weight: 600;
+    line-height: 1.15;
+  }
+
+  /* Surfaces */
+  .hero {
+    border-radius: 0 0 1.75rem 1.75rem;
+    background: var(--color-amber-400);
+  }
+  .card {
+    border-radius: 1.25rem;
+    background: #fff;
+    box-shadow: var(--shadow-card);
+  }
+  .tile {
+    display: inline-flex;
+    width: 2.75rem;
+    height: 2.75rem;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.875rem;
+  }
+  /* On the narrowest phones the product name needs the room more. */
+  @media (max-width: 359px) {
+    .tile {
+      width: 2.125rem;
+      height: 2.125rem;
+      border-radius: 0.625rem;
+    }
   }
 
   /* Buttons */
@@ -133,26 +162,34 @@
     justify-content: center;
     gap: 0.5rem;
     border: 1.5px solid transparent;
-    border-radius: 0.375rem;
+    border-radius: 0.875rem;
     padding: 0.5rem 1rem;
     font-size: 1rem;
-    font-weight: 650;
+    font-weight: 600;
     line-height: 1.2;
     text-align: center;
+    transition: transform 120ms ease-out;
+  }
+  .btn:active:not(:disabled) {
+    transform: scale(0.98);
   }
   .btn:disabled {
     cursor: not-allowed;
     opacity: 0.5;
   }
   .btn-primary {
-    background: var(--color-emerald-600);
-    color: #fff;
+    background: var(--color-amber-400);
+    color: var(--color-slate-900);
   }
   .btn-primary:active {
-    background: var(--color-emerald-800);
+    background: var(--color-amber-500);
+  }
+  .btn-dark {
+    background: var(--color-slate-900);
+    color: #fff;
   }
   .btn-outline {
-    border-color: var(--color-slate-900);
+    border-color: var(--color-slate-300);
     background: #fff;
     color: var(--color-slate-900);
   }
@@ -161,18 +198,11 @@
   }
   .btn-danger {
     background: var(--color-rose-600);
-    color: #fff;
-  }
-  .btn-danger:active {
-    background: var(--color-rose-800);
+    color: var(--color-slate-900);
   }
   .btn-text {
-    min-height: 3rem;
     padding-inline: 0.5rem;
-    color: var(--color-emerald-700);
-    text-decoration: underline;
-    text-decoration-thickness: 1.5px;
-    text-underline-offset: 0.25em;
+    color: var(--color-blue-700);
   }
   .btn-text-danger {
     color: var(--color-rose-700);
@@ -184,87 +214,103 @@
     flex-shrink: 0;
     align-items: center;
     justify-content: center;
-    border-radius: 0.375rem;
-    color: var(--color-slate-700);
+    border-radius: 0.875rem;
   }
   .icon-btn:active {
-    background: var(--color-slate-100);
+    background: rgb(73 77 109 / 0.12);
   }
 
   /* Forms */
   .label {
     display: block;
     margin-bottom: 0.375rem;
-    font-size: 0.9375rem;
-    font-weight: 600;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--color-slate-500);
   }
   .field {
     width: 100%;
     min-width: 0;
-    min-height: 3rem;
+    min-height: 3.25rem;
     border: 1.5px solid var(--color-slate-400);
-    border-radius: 0.375rem;
+    border-radius: 0.875rem;
     background: #fff;
-    padding-inline: 0.75rem;
-    font-size: 1.0625rem;
+    padding-inline: 0.875rem;
+    font-size: 1rem;
+    font-weight: 500;
     color: var(--color-slate-900);
   }
   .field::placeholder {
-    color: var(--color-slate-500);
+    font-weight: 400;
+    color: #6d7188;
+  }
+  select.field {
+    appearance: none;
+    background: #fff
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23494D6D' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
+      no-repeat right 0.75rem center / 1.125rem;
+    padding-right: 2.25rem;
+    text-overflow: ellipsis;
   }
   .field:focus {
-    border-color: var(--color-emerald-600);
-    outline: 2px solid var(--color-emerald-600);
+    border-color: var(--color-slate-900);
+    outline: 3px solid var(--color-amber-400);
     outline-offset: 0;
   }
   .choice {
     min-height: 2.75rem;
-    border: 1.5px solid var(--color-slate-300);
-    border-radius: 0.375rem;
-    background: #fff;
-    padding-inline: 0.875rem;
-    font-size: 0.9375rem;
-    font-weight: 600;
+    border: 1.5px solid transparent;
+    border-radius: 999px;
+    background: var(--color-slate-100);
+    padding-inline: 1rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--color-slate-500);
   }
   .choice[aria-pressed="true"] {
-    border-color: var(--color-slate-900);
-    background: var(--color-slate-900);
-    color: #fff;
+    background: var(--color-amber-400);
+    font-weight: 600;
+    color: var(--color-slate-900);
   }
 
   /* Messages */
   .note {
-    border-radius: 0.375rem;
-    padding: 0.75rem 0.875rem;
-    font-size: 0.9375rem;
-    line-height: 1.4;
+    border-radius: 1rem;
+    padding: 0.75rem 1rem;
+    font-size: 0.875rem;
+    line-height: 1.5;
   }
   .note-warn {
-    background: var(--color-amber-100);
-    color: var(--color-amber-900);
+    background: var(--color-rose-50);
+    color: var(--color-slate-900);
   }
   .note-error {
-    background: var(--color-rose-50);
+    background: var(--color-rose-100);
+    font-weight: 500;
     color: var(--color-rose-800);
   }
   .tag-missing {
     display: inline-flex;
     align-items: center;
-    border-radius: 0.1875rem;
-    background: var(--color-amber-400);
+    border-radius: 999px;
+    background: var(--color-rose-100);
     padding: 0.375rem 0.625rem;
-    font-size: 0.9375rem;
-    font-weight: 700;
-    color: var(--color-slate-900);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--color-rose-800);
     white-space: nowrap;
   }
 
-  /* Ruled lists */
+  /* Rows separated by a hairline, inside a card */
   .ruled > * + * {
     border-top: 1px solid var(--color-slate-200);
   }
-  .rule-strong {
-    border-top: 2px solid var(--color-slate-900);
+
+  /* Bottom bar: navigation and the trip's capture controls */
+  .dock {
+    border-radius: 1.5rem 1.5rem 0 0;
+    background: #fff;
+    box-shadow: 0 -6px 24px rgb(73 77 109 / 0.12);
   }
 
   /* Bottom sheet */
@@ -275,7 +321,7 @@
     display: flex;
     align-items: flex-end;
     justify-content: center;
-    background: rgb(22 27 24 / 0.6);
+    background: rgb(4 4 4 / 0.55);
   }
   .sheet {
     display: flex;
@@ -283,7 +329,7 @@
     max-width: 32rem;
     max-height: 94dvh;
     flex-direction: column;
-    border-radius: 0.75rem 0.75rem 0 0;
+    border-radius: 1.75rem 1.75rem 0 0;
     background: #fff;
     outline: none;
     animation: sheet-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -293,32 +339,32 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: 0.75rem;
-    padding: 1.125rem 1rem 0.75rem;
+    padding: 1.5rem 1.25rem 0.75rem;
   }
   .sheet-desc {
     margin-top: 0.25rem;
-    font-size: 0.9375rem;
+    font-size: 0.875rem;
     color: var(--color-slate-500);
   }
   .sheet-body {
     flex: 1;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 0.25rem 1rem 1rem;
+    padding: 0.25rem 1.25rem 1.25rem;
   }
   .sheet-body:last-child {
-    padding-bottom: calc(1rem + env(safe-area-inset-bottom));
+    padding-bottom: calc(1.25rem + env(safe-area-inset-bottom));
   }
   .sheet-foot {
     border-top: 1px solid var(--color-slate-200);
-    padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+    padding: 0.875rem 1.25rem calc(0.875rem + env(safe-area-inset-bottom));
   }
   @media (min-width: 40rem) {
     .sheet-backdrop {
       align-items: center;
     }
     .sheet {
-      border-radius: 0.75rem;
+      border-radius: 1.75rem;
     }
   }
 }

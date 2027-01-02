@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Loader2, Trash2 } from "lucide-react";
+import { ChevronRight, Loader2, ReceiptText, Store, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { SwipeableItemRow } from "@/components/trip/SwipeableItemRow";
 import { Price } from "@/components/ui/Price";
@@ -164,7 +164,7 @@ function HomeContent() {
   };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-7">
       {errorMessage && (
         <p role="alert" className="note note-error">
           {errorMessage}
@@ -174,21 +174,26 @@ function HomeContent() {
       {staleActiveTrip && (
         <section
           aria-label="Compra em aberto de dia anterior"
-          className="note note-warn p-4"
+          className="card p-5"
         >
-          <p>
+          <p className="tag-missing">
             Ficou aberta desde {formatDateBR(staleActiveTrip.startedAt)}
           </p>
-          <div className="mt-1 flex items-end justify-between gap-3 text-slate-900">
+          <div className="mt-3 flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
             <div className="min-w-0">
               <p className="title-md">
                 {staleActiveTrip.supermarketName || "Compra sem mercado"}
               </p>
-              <p className="text-sm">
+              <p className="meta">
                 {formatItemCount(staleActiveTrip.itemCount)}
+                {staleUnpricedItems.length > 0 && (
+                  <span className="font-semibold text-rose-700">
+                    , {staleUnpricedItems.length} sem preço
+                  </span>
+                )}
               </p>
             </div>
-            <Price value={staleActiveTrip.totalAmount} className="text-3xl" />
+            <Price value={staleActiveTrip.totalAmount} className="text-[1.75rem]" />
           </div>
           <div className="mt-4 grid grid-cols-2 gap-2">
             <button
@@ -216,7 +221,7 @@ function HomeContent() {
           <button
             type="button"
             onClick={() => setPendingDeleteTrip(staleActiveTrip)}
-            className="btn btn-text btn-text-danger -mb-2 -ml-2"
+            className="btn btn-text btn-text-danger mt-1 -mb-2 w-full"
           >
             Apagar
           </button>
@@ -225,12 +230,15 @@ function HomeContent() {
 
       {otherActiveTrips.length > 0 && (
         <section aria-label="Compras em andamento">
-          <h2 className="title-md mb-2">Em andamento</h2>
-          <ul className="ruled rule-strong -mx-4 border-b border-b-slate-200">
+          <h2 className="title-md mb-3">Em andamento</h2>
+          <ul className="space-y-3">
             {otherActiveTrips.map((trip) => {
               const tripLabel = trip.supermarketName || "Compra sem mercado";
               return (
-                <li key={trip.id} className="flex items-stretch">
+                <li
+                  key={trip.id}
+                  className="card flex items-stretch overflow-hidden"
+                >
                   <div className="min-w-0 flex-1">
                     <SwipeableItemRow
                       isOpen={openSwipeTripId === trip.id}
@@ -241,23 +249,35 @@ function HomeContent() {
                       onTap={() => router.push(`/trips/${trip.id}`)}
                       itemName={tripLabel}
                     >
-                      <div className="flex min-h-20 items-center justify-between gap-3 bg-white py-3 pl-4 active:bg-slate-100">
-                        <div className="min-w-0">
-                          <p className="truncate text-lg font-semibold">
+                      <div className="flex items-start gap-3 bg-white py-4 pl-4">
+                        <span
+                          className="tile bg-amber-400"
+                          aria-hidden="true"
+                        >
+                          <Store className="h-5.5 w-5.5" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-semibold">
                             {tripLabel}
                           </p>
                           <p className="meta">
                             {formatItemCount(trip.itemCount)}, desde{" "}
                             {formatDateBR(trip.startedAt)}
                           </p>
-                          <p className="mt-0.5 font-semibold text-emerald-700 underline underline-offset-4">
-                            Continuar
-                          </p>
+                          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                            <Price
+                              value={trip.totalAmount}
+                              className="text-2xl"
+                            />
+                            <span className="inline-flex items-center text-sm font-semibold text-blue-700">
+                              Continuar
+                              <ChevronRight
+                                className="h-4 w-4"
+                                aria-hidden="true"
+                              />
+                            </span>
+                          </div>
                         </div>
-                        <Price
-                          value={trip.totalAmount}
-                          className="text-[1.875rem]"
-                        />
                       </div>
                     </SwipeableItemRow>
                   </div>
@@ -265,7 +285,7 @@ function HomeContent() {
                     type="button"
                     onClick={() => setPendingDeleteTrip(trip)}
                     aria-label={`Apagar ${tripLabel}`}
-                    className="flex w-14 shrink-0 items-center justify-center text-slate-500 active:bg-slate-100 focus-visible:-outline-offset-4"
+                    className="flex w-14 shrink-0 items-center justify-center text-slate-500 focus-visible:-outline-offset-4"
                   >
                     <Trash2 className="h-5 w-5" aria-hidden="true" />
                   </button>
@@ -276,7 +296,7 @@ function HomeContent() {
         </section>
       )}
 
-      <form onSubmit={handleCreateTrip} className="space-y-3">
+      <form onSubmit={handleCreateTrip} className="card space-y-4 p-5">
         <div>
           <label htmlFor="supermarket-input" className="title-md mb-2 block">
             Em qual mercado você está?
@@ -321,8 +341,8 @@ function HomeContent() {
         <button
           type="submit"
           disabled={creating || !household}
-          className={`btn min-h-14 w-full text-lg ${
-            activeTrips.length > 0 ? "btn-outline" : "btn-primary"
+          className={`btn min-h-14 w-full ${
+            activeTrips.length > 0 ? "btn-dark" : "btn-primary"
           }`}
         >
           {creating && (
@@ -344,7 +364,7 @@ function HomeContent() {
         </div>
 
         {completedTrips.length === 0 ? (
-          <p className="rule-strong mt-2 pt-3">
+          <p className="card mt-3 p-5 text-slate-500">
             Nenhuma ainda. Quando você finalizar a primeira, ela aparece aqui.
             {isDemoMode && (
               <>
@@ -352,7 +372,7 @@ function HomeContent() {
                 Para ver o app cheio, carregue os dados de exemplo em{" "}
                 <Link
                   href="/household"
-                  className="font-semibold text-emerald-700 underline underline-offset-4"
+                  className="font-semibold text-blue-700 underline underline-offset-4"
                 >
                   Família
                 </Link>
@@ -361,16 +381,22 @@ function HomeContent() {
             )}
           </p>
         ) : (
-          <ul className="ruled rule-strong">
+          <ul className="card ruled mt-2 overflow-hidden">
             {completedTrips.map((trip) => {
               const recStatus = trip.receiptReconciliation?.status;
               return (
                 <li key={trip.id}>
                   <Link
                     href={`/trips/${trip.id}`}
-                    className="-mx-4 flex min-h-16 items-center justify-between gap-3 px-4 py-2.5 active:bg-slate-100 focus-visible:-outline-offset-4"
+                    className="flex min-h-18 items-center gap-3 px-4 py-3 active:bg-slate-100 focus-visible:-outline-offset-4"
                   >
-                    <div className="min-w-0">
+                    <span
+                      className="tile bg-slate-100 text-slate-500"
+                      aria-hidden="true"
+                    >
+                      <ReceiptText className="h-5.5 w-5.5" />
+                    </span>
+                    <div className="min-w-0 flex-1">
                       <p className="truncate font-semibold">
                         {trip.supermarketName || "Compra sem mercado"}
                       </p>
@@ -379,17 +405,17 @@ function HomeContent() {
                         {formatItemCount(trip.itemCount)}
                       </p>
                       {(recStatus === "matched" || recStatus === "applied") && (
-                        <p className="text-sm font-semibold text-emerald-700">
+                        <p className="text-xs font-semibold text-emerald-700">
                           Nota conferida
                         </p>
                       )}
                       {recStatus === "discrepancies" && (
-                        <p className="text-sm font-semibold text-amber-600">
+                        <p className="text-xs font-semibold text-rose-700">
                           Divergência na nota
                         </p>
                       )}
                     </div>
-                    <Price value={trip.totalAmount} className="text-2xl" />
+                    <Price value={trip.totalAmount} className="text-xl" />
                   </Link>
                 </li>
               );

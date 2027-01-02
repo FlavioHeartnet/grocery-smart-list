@@ -592,7 +592,7 @@ export function ReceiptReconciliationSheet({
           />
         ) : (
           <Check
-            className="h-6 w-6 shrink-0 text-emerald-600"
+            className="h-6 w-6 shrink-0 text-emerald-700"
             aria-hidden="true"
           />
         )}
@@ -602,13 +602,13 @@ export function ReceiptReconciliationSheet({
           {brand && <p className="meta">{brand}</p>}
           <p
             className={`text-sm font-semibold ${
-              isSelectable ? "text-amber-600" : "text-emerald-700"
+              isSelectable ? "text-rose-700" : "text-emerald-700"
             }`}
           >
             {STATUS_LABEL[row.status]}
           </p>
 
-          <dl className="mt-1.5 grid grid-cols-[1fr_1fr_auto] gap-x-3 tabular-nums">
+          <dl className="mt-1.5 grid grid-cols-[1fr_1fr_auto] gap-x-3 text-sm">
             <AmountCell label="Anotado" item={row.listItem} />
             <AmountCell label="Cobrado" item={row.receiptItem} />
             {Math.abs(row.priceDelta) > 0.005 && (
@@ -699,7 +699,7 @@ export function ReceiptReconciliationSheet({
       {isReview ? (
         <div className="space-y-4">
           <section aria-label="Comparação dos totais">
-            <dl className="rule-strong grid grid-cols-3 gap-2 pt-3 tabular-nums">
+            <dl className="grid grid-cols-3 gap-2 rounded-2xl bg-slate-100 p-3 text-sm">
               <div>
                 <dt className="meta">Anotado</dt>
                 <dd className="font-bold">{formatBRL(report.listTotal)}</dd>
@@ -756,7 +756,7 @@ export function ReceiptReconciliationSheet({
             </p>
           )}
 
-          <ul className="ruled rule-strong">{orderedRows.map(renderRow)}</ul>
+          <ul className="ruled border-t border-slate-200">{orderedRows.map(renderRow)}</ul>
         </div>
       ) : (
         <div className="space-y-4">
@@ -799,7 +799,7 @@ export function ReceiptReconciliationSheet({
                 type="button"
                 disabled={!isOnline || analyzing}
                 onClick={() => cameraInputRef.current?.click()}
-                className="btn btn-primary min-h-16 text-lg"
+                className="btn btn-primary min-h-16"
               >
                 <Camera className="h-6 w-6" aria-hidden="true" />
                 Tirar foto da nota

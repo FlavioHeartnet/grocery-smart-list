@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Loader2 } from "lucide-react";
+import { ChartNoAxesColumn, Loader2 } from "lucide-react";
 import { PriceEvolutionChart } from "@/components/dashboard/PriceEvolutionChart";
 import { SpendingByDayChart } from "@/components/dashboard/SpendingByDayChart";
 import { TopItemsPanel } from "@/components/dashboard/TopItemsPanel";
@@ -134,7 +134,10 @@ function DashboardContent() {
 
   if (kpis.completedTripCount === 0) {
     return (
-      <section className="space-y-4 pt-4">
+      <section className="card space-y-4 p-6">
+        <span className="tile h-14 w-14 bg-amber-400" aria-hidden="true">
+          <ChartNoAxesColumn className="h-7 w-7" />
+        </span>
         <h2 className="title-lg">Ainda não há compra finalizada</h2>
         <p>
           Depois da primeira, esta tela mostra quanto você gastou por dia e como
@@ -170,28 +173,30 @@ function DashboardContent() {
   }
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-5">
       <section aria-label="Resumo financeiro">
-        <p className="meta">Total gasto</p>
-        <Price value={kpis.totalSpent} className="mt-1 text-[3.25rem]" />
-        <dl className="ruled rule-strong mt-4">
+        <div className="rounded-[1.25rem] bg-slate-500 p-5 text-white shadow-card">
+          <p className="text-sm font-medium">Total gasto</p>
+          <Price value={kpis.totalSpent} className="mt-2 text-[2.5rem]" />
+        </div>
+        <dl className="mt-3 grid grid-cols-2 gap-3">
           {kpis.currentMonthSpent > 0 && (
-            <div className="flex justify-between gap-3 py-2.5">
-              <dt>Neste mês</dt>
-              <dd className="font-bold tabular-nums">
+            <div className="card col-span-2 p-4">
+              <dt className="meta">Neste mês</dt>
+              <dd className="mt-1 text-lg font-semibold">
                 {formatBRL(kpis.currentMonthSpent)}
               </dd>
             </div>
           )}
-          <div className="flex justify-between gap-3 py-2.5">
-            <dt>Ticket médio por compra</dt>
-            <dd className="font-bold tabular-nums">
+          <div className="card p-4">
+            <dt className="meta">Ticket médio por compra</dt>
+            <dd className="mt-1 text-lg font-semibold">
               {formatBRL(kpis.averageTicket)}
             </dd>
           </div>
-          <div className="flex justify-between gap-3 py-2.5">
-            <dt>Compras finalizadas</dt>
-            <dd className="font-bold tabular-nums">
+          <div className="card p-4">
+            <dt className="meta">Compras finalizadas</dt>
+            <dd className="mt-1 text-lg font-semibold">
               {kpis.completedTripCount}
             </dd>
           </div>

@@ -77,15 +77,21 @@ export function AuthScreen() {
   };
 
   return (
-    <main className="mx-auto flex min-h-[100dvh] max-w-md flex-col justify-center gap-6 px-5 py-10">
-      <div>
-        <AppIcon size={56} className="mb-4 h-14 w-14" />
-        <h1 className="title-lg text-[2.5rem]">Lista Smart</h1>
-        <p className="mt-2 text-lg">
-          Fale o que pegou e quanto custa. O total da compra aparece na hora,
-          mesmo sem sinal no mercado.
-        </p>
+    <main className="min-h-[100dvh] pb-10">
+      <div className="hero">
+        <div className="mx-auto max-w-md px-6 pt-[calc(3.5rem+env(safe-area-inset-top))] pb-10">
+          <span className="tile mb-5 h-16 w-16 rounded-[1.25rem] bg-white">
+            <AppIcon size={38} />
+          </span>
+          <h1 className="title-xl">Lista Smart</h1>
+          <p className="mt-2">
+            Fale o que pegou e quanto custa. O total da compra aparece na hora,
+            mesmo sem sinal no mercado.
+          </p>
+        </div>
       </div>
+
+      <div className="mx-auto flex max-w-md flex-col gap-5 px-5 pt-6">
 
       {displayedError && (
         <p role="alert" className="note note-error">
@@ -106,7 +112,7 @@ export function AuthScreen() {
 
           <form
             onSubmit={handleSubmit}
-            className="rule-strong space-y-4 pt-5"
+            className="card space-y-4 p-5"
           >
             <h2 className="title-md">
               {mode === "signin" ? "Entrar com e-mail" : "Criar conta"}
@@ -182,13 +188,13 @@ export function AuthScreen() {
             </button>
           </form>
 
-          <div className="flex flex-col items-start">
+          <div className="flex flex-col items-center">
             <button
               type="button"
               onClick={() =>
                 switchMode(mode === "signin" ? "signup" : "signin")
               }
-              className="btn btn-text -ml-2"
+              className="btn btn-text"
             >
               {mode === "signin"
                 ? "Não tenho conta, quero criar"
@@ -197,7 +203,7 @@ export function AuthScreen() {
             <button
               type="button"
               onClick={() => void handleEnterDemo()}
-              className="btn btn-text -ml-2"
+              className="btn btn-text"
             >
               Testar no modo local
             </button>
@@ -218,6 +224,7 @@ export function AuthScreen() {
           </p>
         </div>
       )}
+      </div>
     </main>
   );
 }

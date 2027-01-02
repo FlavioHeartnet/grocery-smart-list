@@ -1,15 +1,15 @@
 import type { Metadata, Viewport } from "next";
-import { Archivo } from "next/font/google";
+import { Poppins } from "next/font/google";
 import { ServiceWorkerRegister } from "@/components/pwa/ServiceWorkerRegister";
 import { SplashScreen } from "@/components/pwa/SplashScreen";
 import { AppProvider } from "@/context/AppContext";
 import { getFirebaseConfigFromEnv } from "@/lib/firebase/config";
 import "./globals.css";
 
-const archivo = Archivo({
+const poppins = Poppins({
   subsets: ["latin"],
-  axes: ["wdth"],
-  variable: "--font-archivo",
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-poppins",
   display: "swap",
 });
 
@@ -37,7 +37,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#ffffff",
+  themeColor: "#fecc4c",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -51,7 +51,7 @@ export default function RootLayout({
   const firebaseConfig = getFirebaseConfigFromEnv();
 
   return (
-    <html lang="pt-BR" className={archivo.variable}>
+    <html lang="pt-BR" className={poppins.variable}>
       <body className="antialiased">
         <SplashScreen />
         <ServiceWorkerRegister />

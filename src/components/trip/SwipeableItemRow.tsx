@@ -162,7 +162,7 @@ export function SwipeableItemRow({
             onDelete();
           }}
           aria-label={`Excluir ${itemName}`}
-          className="flex h-full w-full flex-col items-center justify-center gap-1 bg-rose-600 px-2 text-sm font-bold text-white active:bg-rose-800 focus-visible:-outline-offset-4 focus-visible:outline-white"
+          className="flex h-full w-full flex-col items-center justify-center gap-1 bg-rose-600 px-2 text-sm font-semibold text-slate-900 focus-visible:-outline-offset-4"
         >
           <Trash2 className="h-5 w-5" aria-hidden="true" />
           <span>Excluir</span>

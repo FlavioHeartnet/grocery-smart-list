@@ -180,7 +180,8 @@ describe("redesign behaviors", () => {
     vi.setSystemTime(new Date(2026, 5, 3, 12));
     renderWith(repo, <HomePage />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Finalizar" }));
+    await screen.findByText(/1 sem preço/);
+    fireEvent.click(screen.getByRole("button", { name: "Finalizar" }));
     expect(await screen.findByRole("dialog")).toHaveTextContent(/Café/);
     expect(completeTrip).not.toHaveBeenCalled();
     fireEvent.click(

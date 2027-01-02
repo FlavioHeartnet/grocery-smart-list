@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { ProductTile } from "@/components/ui/ProductTile";
 import { formatPricePerUnit } from "@/lib/format";
 import { formatBRL } from "@/lib/normalization";
 import type { ProductSummary } from "@/types/grocery";
@@ -29,8 +30,8 @@ export function TopItemsPanel({
     activeTab === "expensive" ? expensiveProducts : relevantProducts;
 
   return (
-    <section aria-label="Ranking de produtos">
-      <h2 className="title-lg">Top itens</h2>
+    <section aria-label="Ranking de produtos" className="card p-5">
+      <h2 className="title-md">Top itens</h2>
       <p className="meta mt-1 mb-3">
         Toque em um item para ver a evolução do preço.
       </p>
@@ -38,7 +39,7 @@ export function TopItemsPanel({
       <div
         role="tablist"
         aria-label="Critério de ranking"
-        className="grid grid-cols-2 border-b-2 border-slate-900"
+        className="grid grid-cols-2 gap-1 rounded-2xl bg-slate-100 p-1"
       >
         {TABS.map((tab) => (
           <button
@@ -49,8 +50,8 @@ export function TopItemsPanel({
             aria-selected={activeTab === tab.id}
             aria-controls="top-items-panel"
             onClick={() => setActiveTab(tab.id)}
-            className={`min-h-12 rounded-t-md px-3 font-semibold ${
-              activeTab === tab.id ? "bg-slate-900 text-white" : "text-slate-600"
+            className={`min-h-11 rounded-xl px-2 text-sm font-semibold ${
+              activeTab === tab.id ? "bg-amber-400" : "text-slate-500"
             }`}
           >
             {tab.label}
@@ -66,7 +67,7 @@ export function TopItemsPanel({
         {items.length === 0 ? (
           <p className="py-4">Nenhum produto registrado ainda.</p>
         ) : (
-          <ol className="ruled">
+          <ol className="ruled mt-2">
             {items.map((product, index) => (
               <li key={product.canonicalKey}>
                 <button
@@ -74,15 +75,18 @@ export function TopItemsPanel({
                   onClick={() => onSelectProduct?.(product.canonicalKey)}
                   className="flex min-h-16 w-full items-center justify-between gap-3 py-2.5 text-left active:bg-slate-100"
                 >
-                  <span className="flex min-w-0 items-baseline gap-3">
-                    <span className="title-md w-4 shrink-0 text-slate-500">
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <span className="w-3 shrink-0 text-sm font-semibold text-slate-500">
                       {index + 1}
                     </span>
+                    <span className="contents max-[359px]:hidden">
+                      <ProductTile name={product.canonicalName} />
+                    </span>
                     <span className="min-w-0">
-                      <span className="block truncate font-semibold">
+                      <span className="line-clamp-2 text-sm leading-snug font-semibold">
                         {product.canonicalName}
                       </span>
-                      <span className="meta block truncate">
+                      <span className="meta block text-xs">
                         {product.purchaseCount === 1
                           ? "1 compra"
                           : `${product.purchaseCount} compras`}
@@ -93,8 +97,8 @@ export function TopItemsPanel({
                     </span>
                   </span>
 
-                  <span className="shrink-0 text-right tabular-nums">
-                    <span className="block font-bold">
+                  <span className="shrink-0 text-right">
+                    <span className="block text-sm font-semibold">
                       {activeTab === "expensive"
                         ? formatPricePerUnit(
                             product.maxUnitPrice,
@@ -103,7 +107,7 @@ export function TopItemsPanel({
                         : formatBRL(product.totalSpent)}
                     </span>
                     {product.lastUnitPrice > 0 && (
-                      <span className="meta block">
+                      <span className="meta block text-xs">
                         último{" "}
                         {formatPricePerUnit(
                           product.lastUnitPrice,

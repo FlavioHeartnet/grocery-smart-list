@@ -38,7 +38,7 @@ function SpendingTooltip({ active, payload }: CustomTooltipProps) {
   const point = payload[0].payload;
 
   return (
-    <div className="rounded-md border border-slate-900 bg-white px-3 py-2 text-sm">
+    <div className="rounded-xl bg-white px-3 py-2 text-sm shadow-card">
       <p>{point.label}</p>
       <p className="font-bold">{formatBRL(point.totalAmount)}</p>
       <p className="text-slate-500">{formatMarkets(point)}</p>
@@ -56,8 +56,8 @@ export function SpendingByDayChart({ data }: SpendingByDayChartProps) {
   const recentDays = [...data].reverse().slice(0, 4);
 
   return (
-    <section aria-label="Gastos por dia de compra">
-      <h2 className="title-lg mb-3">Gastos por dia de compra</h2>
+    <section aria-label="Gastos por dia de compra" className="card p-5">
+      <h2 className="title-md mb-4">Gastos por dia de compra</h2>
 
       {data.length === 0 ? (
         <p>Nenhum gasto registrado ainda.</p>
@@ -91,8 +91,11 @@ export function SpendingByDayChart({ data }: SpendingByDayChartProps) {
                 <Bar
                   dataKey="totalAmount"
                   name="Total gasto"
-                  fill={CHART.mark}
-                  maxBarSize={42}
+                  fill={CHART.bar}
+                  stroke={CHART.barEdge}
+                  strokeWidth={1.5}
+                  radius={[8, 8, 0, 0]}
+                  maxBarSize={36}
                   isAnimationActive={false}
                 />
               </BarChart>
@@ -109,7 +112,7 @@ export function SpendingByDayChart({ data }: SpendingByDayChartProps) {
                   <p className="truncate font-semibold">{formatMarkets(day)}</p>
                   <p className="meta">{day.label}</p>
                 </div>
-                <span className="shrink-0 font-bold tabular-nums">
+                <span className="shrink-0 font-semibold">
                   {formatBRL(day.totalAmount)}
                 </span>
               </li>

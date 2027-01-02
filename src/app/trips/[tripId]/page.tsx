@@ -10,6 +10,7 @@ import {
   MessageSquareText,
   Mic,
   Pencil,
+  ReceiptText,
   Square,
 } from "lucide-react";
 import { AuthScreen } from "@/components/auth/AuthScreen";
@@ -20,6 +21,7 @@ import {
 } from "@/components/trip/ManualAddSheet";
 import { ReceiptReconciliationSheet } from "@/components/trip/ReceiptReconciliationSheet";
 import { SwipeableItemRow } from "@/components/trip/SwipeableItemRow";
+import { ProductTile } from "@/components/ui/ProductTile";
 import { Price } from "@/components/ui/Price";
 import { Sheet } from "@/components/ui/Sheet";
 import { useApp } from "@/context/AppContext";
@@ -433,8 +435,8 @@ export default function TripDetailPage() {
 
   return (
     <div className="flex min-h-[100dvh] flex-col">
-      <header className="sticky top-0 z-30 border-b-2 border-slate-900 bg-white">
-        <div className="mx-auto max-w-lg px-4 pt-[calc(0.25rem+env(safe-area-inset-top))] pb-3">
+      <header className="hero sticky top-0 z-30">
+        <div className="mx-auto max-w-lg px-5 pt-[calc(0.25rem+env(safe-area-inset-top))] pb-4">
           <div className="-ml-3 flex items-center">
             <Link href="/" aria-label="Voltar para compras" className="icon-btn">
               <ArrowLeft className="h-6 w-6" aria-hidden="true" />
@@ -462,7 +464,7 @@ export default function TripDetailPage() {
                   <button
                     type="submit"
                     aria-label="Salvar supermercado"
-                    className="btn btn-primary w-12 shrink-0 px-0"
+                    className="btn btn-dark w-12 shrink-0 px-0"
                   >
                     <Check className="h-5 w-5" aria-hidden="true" />
                   </button>
@@ -478,7 +480,7 @@ export default function TripDetailPage() {
                     {trip.supermarketName || "Informar supermercado"}
                   </span>
                   <Pencil
-                    className="h-4 w-4 shrink-0 text-slate-500"
+                    className="h-4 w-4 shrink-0"
                     aria-hidden="true"
                   />
                 </button>
@@ -493,7 +495,7 @@ export default function TripDetailPage() {
           </p>
           {/* Wraps so a long total pushes the button down instead of under it. */}
           <div className="mt-1 flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
-            <Price value={runningTotal} className="text-[2.75rem]" />
+            <Price value={runningTotal} className="text-[2.5rem]" />
 
             {isCompleted ? (
               <p className="meta pb-1 text-right">
@@ -506,7 +508,7 @@ export default function TripDetailPage() {
                 type="button"
                 onClick={handleFinalizeClick}
                 disabled={completing || !itemsLoaded}
-                className="btn btn-outline shrink-0 px-3"
+                className="btn btn-dark shrink-0 text-sm"
               >
                 {completing && (
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -520,12 +522,12 @@ export default function TripDetailPage() {
             <button
               type="button"
               onClick={() => setEditingItem(unpricedItems[0])}
-              className="note-warn mt-3 flex min-h-11 w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-[0.9375rem]"
+              className="mt-3 flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl bg-white px-4 py-2 text-left text-sm"
             >
               <span>
                 <strong>{unpricedItems.length} sem preço</strong>, fora do total
               </span>
-              <span className="shrink-0 font-bold underline underline-offset-4">
+              <span className="shrink-0 font-semibold text-rose-700">
                 Completar
               </span>
             </button>
@@ -534,14 +536,14 @@ export default function TripDetailPage() {
       </header>
 
       {connectionNote && (
-        <p className="mx-auto w-full max-w-lg bg-slate-100 px-4 py-2 text-sm">
+        <p className="mx-auto w-full max-w-lg px-5 pt-3 text-sm text-slate-500">
           {connectionNote}
         </p>
       )}
 
       <main className="mx-auto w-full max-w-lg flex-1 px-4 pb-6">
         {isCompleted && (
-          <p className="meta pt-4">
+          <p className="meta px-1 pt-4">
             <strong className="text-slate-900">Compra finalizada.</strong> Dá
             para tocar em um item e corrigir o valor; os gráficos acompanham.
           </p>
@@ -553,12 +555,22 @@ export default function TripDetailPage() {
             onReview={() => setShowReceiptSheet(true)}
           />
         ) : isCompleted ? (
-          <section className="my-4 border-y border-slate-200 py-4">
-            <h2 className="title-md">Conferir com Nota Fiscal</h2>
-            <p className="meta mt-1 mb-3">
-              Fotografe a nota e veja, item a item, o que foi cobrado diferente
-              do que você anotou.
-            </p>
+          <section className="card my-4 p-5">
+            <div className="mb-4 flex gap-3">
+              <span
+                className="tile bg-blue-100 text-blue-700"
+                aria-hidden="true"
+              >
+                <ReceiptText className="h-5.5 w-5.5" />
+              </span>
+              <div>
+                <h2 className="title-md">Conferir com Nota Fiscal</h2>
+                <p className="meta mt-1">
+                  Fotografe a nota e veja, item a item, o que foi cobrado
+                  diferente do que você anotou.
+                </p>
+              </div>
+            </div>
             <button
               type="button"
               onClick={() => setShowReceiptSheet(true)}
@@ -578,13 +590,16 @@ export default function TripDetailPage() {
               />
             </div>
           ) : sortedItems.length === 0 ? (
-            <div className="space-y-3 py-10">
+            <div className="card mt-5 space-y-3 p-6">
+              <span className="tile h-14 w-14 bg-amber-400" aria-hidden="true">
+                <Mic className="h-7 w-7" />
+              </span>
               <p className="title-lg">Sua lista está vazia</p>
               <p>
                 Toque em <strong>Falar</strong> e diga o produto, a quantidade e
                 o preço da etiqueta:
               </p>
-              <p className="title-md">
+              <p className="rounded-2xl bg-slate-100 p-4 font-semibold">
                 &ldquo;dois leites condensados Moça, seis e cinquenta
                 cada&rdquo;
               </p>
@@ -594,7 +609,7 @@ export default function TripDetailPage() {
               </p>
             </div>
           ) : (
-            <ul className="ruled -mx-4">
+            <ul className="space-y-2.5 pt-4">
               {sortedItems.map((item) => {
                 const unitPriceLabel = formatUnitPriceLabel(item);
                 const change = isCompleted
@@ -609,7 +624,7 @@ export default function TripDetailPage() {
                   Math.abs(change) >= MIN_PRICE_CHANGE_PERCENT;
 
                 return (
-                  <li key={item.id}>
+                  <li key={item.id} className="card overflow-hidden">
                     <SwipeableItemRow
                       isOpen={openSwipeItemId === item.id}
                       onOpenChange={(open) =>
@@ -620,14 +635,15 @@ export default function TripDetailPage() {
                       itemName={item.name}
                     >
                       <div
-                        className={`flex min-h-[4.75rem] items-center justify-between gap-4 px-4 py-3 text-left active:bg-slate-100 ${
+                        className={`flex min-h-19 items-center gap-2.5 px-3.5 py-3 text-left ${
                           item.id === lastAddedItemId
                             ? "bg-emerald-50"
                             : "bg-white"
                         }`}
                       >
+                        <ProductTile name={item.canonicalName || item.name} />
                         <div className="min-w-0 flex-1">
-                          <p className="line-clamp-2 text-[1.0625rem] font-semibold leading-snug">
+                          <p className="line-clamp-2 font-semibold leading-snug break-words">
                             {item.name}
                           </p>
                           <p className="meta mt-0.5">
@@ -644,7 +660,7 @@ export default function TripDetailPage() {
                           </p>
                           {showChange && (
                             <p
-                              className={`mt-0.5 text-sm font-semibold ${
+                              className={`mt-0.5 text-xs font-semibold ${
                                 change > 0 ? "text-rose-700" : "text-emerald-700"
                               }`}
                             >
@@ -659,10 +675,10 @@ export default function TripDetailPage() {
                             <>
                               <Price
                                 value={item.totalPrice}
-                                className="text-[1.875rem]"
+                                className="text-[1.375rem]"
                               />
                               {unitPriceLabel && (
-                                <p className="meta tabular-nums">
+                                <p className="meta mt-0.5 text-xs">
                                   {unitPriceLabel}
                                 </p>
                               )}
@@ -681,11 +697,11 @@ export default function TripDetailPage() {
         </section>
 
         {!isCompleted && !reconciliation && items.length > 0 && (
-          <div className="border-t border-slate-200 pt-2">
+          <div className="pt-3 text-center">
             <button
               type="button"
               onClick={() => setShowReceiptSheet(true)}
-              className="btn btn-text -ml-2"
+              className="btn btn-text"
             >
               Já passou no caixa? Conferir nota
             </button>
@@ -694,14 +710,14 @@ export default function TripDetailPage() {
       </main>
 
       {/* Dock: sticky rather than fixed, so the list never hides behind it. */}
-      <div className="sticky bottom-0 z-30 border-t border-slate-300 bg-white pb-[env(safe-area-inset-bottom)]">
+      <div className="dock sticky bottom-0 z-30 pb-[env(safe-area-inset-bottom)]">
         {undoBanner && (
           <div
             role="status"
             aria-live="polite"
-            className="absolute inset-x-0 bottom-full"
+            className="absolute inset-x-0 bottom-full px-4 pb-3"
           >
-            <div className="mx-auto flex max-w-lg items-center justify-between gap-3 bg-slate-900 py-1 pr-2 pl-4 text-white">
+            <div className="mx-auto flex max-w-lg items-center justify-between gap-3 rounded-2xl bg-slate-900 py-1 pr-2 pl-4 text-sm text-white shadow-card">
               <p className="min-w-0 truncate">
                 {undoBanner.kind === "added" ? (
                   <>
@@ -719,7 +735,7 @@ export default function TripDetailPage() {
               <button
                 type="button"
                 onClick={() => void handleUndoBannerAction()}
-                className="min-h-12 shrink-0 px-3 font-bold text-amber-400 underline underline-offset-4 focus-visible:outline-white"
+                className="min-h-12 shrink-0 px-3 font-semibold text-amber-400 focus-visible:outline-white"
               >
                 Desfazer
               </button>
@@ -727,7 +743,7 @@ export default function TripDetailPage() {
           </div>
         )}
 
-        <div className="mx-auto max-w-lg space-y-2.5 px-4 py-3">
+        <div className="mx-auto max-w-lg space-y-2.5 px-4 pt-4 pb-3">
           {actionError && (
             <p role="alert" className="note note-error">
               {actionError}
@@ -743,7 +759,7 @@ export default function TripDetailPage() {
             <p
               role="status"
               aria-live="polite"
-              className="flex items-center justify-between gap-3 text-[0.9375rem]"
+              className="flex items-center justify-between gap-3 text-sm"
             >
               <span className="font-semibold text-rose-700">
                 {voice.isSpeechDetected
@@ -798,7 +814,7 @@ export default function TripDetailPage() {
               type="button"
               onClick={voice.toggleVoice}
               disabled={voice.status === "processing"}
-              className={`btn min-h-14 flex-1 text-lg ${
+              className={`btn min-h-14 flex-1 ${
                 voice.status === "listening" ? "btn-danger" : "btn-primary"
               }`}
             >
@@ -827,7 +843,7 @@ export default function TripDetailPage() {
               aria-expanded={showQuickVoiceText}
               className={`btn min-h-14 shrink-0 flex-col gap-0.5 px-3 text-xs ${
                 showQuickVoiceText
-                  ? "bg-slate-900 text-white"
+                  ? "btn-dark"
                   : "btn-outline"
               }`}
             >
@@ -946,30 +962,42 @@ function ReconciliationSummary({
   return (
     <section
       aria-label="Status da conferência da nota fiscal"
-      className={`my-4 ${isOk ? "border-y border-slate-200 py-3" : "note note-warn"}`}
+      className="card my-4 p-5"
     >
       <div className="flex items-center justify-between gap-3">
-        <h2 className="title-md">{label}</h2>
-        <button type="button" onClick={onReview} className="btn btn-text">
+        <h2 className="title-md flex items-center gap-2">
+          <span
+            className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+              isOk ? "bg-emerald-500" : "bg-rose-600"
+            }`}
+            aria-hidden="true"
+          />
+          {label}
+        </h2>
+        <button
+          type="button"
+          onClick={onReview}
+          className="btn btn-text -mr-2 shrink-0 text-sm"
+        >
           Reavaliar nota
         </button>
       </div>
-      <dl className="grid grid-cols-3 gap-2 tabular-nums">
+      <dl className="mt-2 grid grid-cols-3 gap-2 rounded-2xl bg-slate-100 p-3 text-sm">
         <div>
-          <dt className="text-sm">Anotado</dt>
-          <dd className="font-bold">
+          <dt className="text-xs text-slate-500">Anotado</dt>
+          <dd className="font-semibold">
             {formatBRL(reconciliation.listTotal ?? 0)}
           </dd>
         </div>
         <div>
-          <dt className="text-sm">Cobrado</dt>
-          <dd className="font-bold">
+          <dt className="text-xs text-slate-500">Cobrado</dt>
+          <dd className="font-semibold">
             {formatBRL(reconciliation.receiptTotal ?? 0)}
           </dd>
         </div>
         <div>
-          <dt className="text-sm">Diferença</dt>
-          <dd className="font-bold">
+          <dt className="text-xs text-slate-500">Diferença</dt>
+          <dd className="font-semibold">
             {Math.abs(delta) <= 0.05
               ? formatBRL(0)
               : `${delta > 0 ? "+" : "-"}${formatBRL(Math.abs(delta))}`}

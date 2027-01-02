@@ -1,4 +1,4 @@
-# Redesign de UI: etiqueta de gôndola
+# Redesign de UI
 
 Regra do trabalho: não quebrar o que funciona. Modelo de dados, repositórios, APIs,
 parser de voz e regras do Firestore ficam como estão. Os testes existentes não mudam.
@@ -29,16 +29,21 @@ caixinha verde-clara e pílula colorida. Nada indicava o que importa primeiro.
 
 ## Direção
 
-A etiqueta de gôndola resolve o mesmo problema que este app: mostrar preço de relance.
+A primeira versão (etiqueta de gôndola: linhas no lugar de cards, Archivo condensada, verde)
+ficou simples demais na avaliação do usuário. O visual atual segue o Global Styleguide
+enviado por ele; as correções de usabilidade da tabela acima continuam valendo.
 
-- **O preço é o maior elemento.** Centavos menores; preço por kg/L/un sempre logo abaixo.
-- **Linhas no lugar de cards.** Caixa só quando algo pede ação.
-- **Cada cor tem uma função.** Verde: ação. Amarelo: falta preço ou requer atenção.
-  Vermelho: excluir, gravando, erro ou preço que subiu.
-- **Sem cenografia.** Nada de código de barras, papel rasgado ou splash de oferta.
-- A conferência da nota usa a lógica de colunas do cupom: anotado e cobrado lado a lado.
-
-Tipografia: Archivo condensada para preços e títulos; fonte do sistema no resto.
+- **Fonte:** Poppins, com os tamanhos do guia (títulos 28/24/18, corpo 16/14, legenda 12).
+- **Amarelo `#FECC4C`:** cabeçalhos, ação principal e item selecionado. Sempre com texto
+  `#040404`; branco sobre o amarelo não atinge contraste legível.
+- **Cinzas:** `#494D6D` para texto secundário, `#9295A3` para bordas de campo,
+  `#F9FAFF` para o fundo.
+- **Contextuais:** laranja `#FF7648` para falta de preço, erro, exclusão e preço que subiu;
+  verde `#5EB14E` para sucesso e preço que caiu; azul `#3085FF` para links e gráfico de linha.
+  Em texto, cada uma usa um tom mais escuro, porque os originais não chegam a 4,5:1 no branco.
+- **Cards e ícones por tipo de produto** ajudam a achar o item na lista. O ícone é decorativo
+  e sai do nome do produto (`ProductTile.tsx`).
+- O preço continua sendo o maior elemento da compra.
 
 ## Decisões
 

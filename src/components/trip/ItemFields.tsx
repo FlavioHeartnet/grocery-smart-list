@@ -278,7 +278,7 @@ export function ItemFields({
               onFocus={(e) => e.target.select()}
               onChange={(e) => setUnitPrice(e.target.value)}
               placeholder="0,00"
-              className="field font-bold tabular-nums"
+              className="field font-semibold"
             />
           </div>
           <div>
@@ -294,13 +294,13 @@ export function ItemFields({
               onFocus={(e) => e.target.select()}
               onChange={(e) => setTotalPrice(e.target.value)}
               placeholder="0,00"
-              className="field font-bold tabular-nums"
+              className="field font-semibold"
             />
           </div>
         </div>
 
         {(normalizedUnitPrice > 0 || comparison) && (
-          <div className="meta mt-2 space-y-0.5">
+          <div className="meta mt-3 space-y-0.5 rounded-2xl bg-slate-100 px-4 py-3">
             {normalizedUnitPrice > 0 && (
               <p>
                 Sai a{" "}

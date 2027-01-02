@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, Users } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 
 function formatMemberCount(count: number): string {
@@ -120,17 +120,26 @@ export function HouseholdPanel() {
   };
 
   return (
-    <div className="space-y-10">
-      <section>
-        <h2 className="title-lg">{household.name}</h2>
-        <p className="meta">{formatMemberCount(household.memberIds.length)}</p>
+    <div className="space-y-5">
+      <section className="card p-5">
+        <div className="flex items-center gap-3">
+          <span className="tile bg-amber-400" aria-hidden="true">
+            <Users className="h-5.5 w-5.5" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="title-md truncate">{household.name}</h2>
+            <p className="meta">
+              {formatMemberCount(household.memberIds.length)}
+            </p>
+          </div>
+        </div>
 
-        <div className="rule-strong mt-4 pt-3">
+        <div className="mt-4 rounded-2xl bg-slate-100 p-4">
           <p className="label">Código de convite</p>
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <span
               data-testid="household-invite-code"
-              className="title-lg text-[2.25rem] tracking-[0.08em] select-all"
+              className="title-xl tracking-[0.06em] select-all"
             >
               {household.inviteCode}
             </span>
@@ -155,7 +164,7 @@ export function HouseholdPanel() {
       </section>
 
       {userHouseholds.length > 1 && (
-        <section aria-label="Meus grupos">
+        <section aria-label="Meus grupos" className="card p-5">
           <h2 className="title-md mb-2">Meus grupos</h2>
 
           {switchError && (
@@ -169,7 +178,7 @@ export function HouseholdPanel() {
             </p>
           )}
 
-          <ul className="ruled rule-strong">
+          <ul className="ruled">
             {userHouseholds.map((item) => (
               <li
                 key={item.id}
@@ -208,7 +217,7 @@ export function HouseholdPanel() {
         </section>
       )}
 
-      <section>
+      <section className="card p-5">
         <h2 className="title-md">Entrar em outro grupo</h2>
         <form onSubmit={handleJoinSubmit} className="mt-3 space-y-3">
           <div>
@@ -257,9 +266,9 @@ export function HouseholdPanel() {
       </section>
 
       {isDemoMode && typeof repository.seedDemoData === "function" && (
-        <section>
+        <section className="card p-5">
           <h2 className="title-md">Dados de exemplo</h2>
-          <p className="mt-1">
+          <p className="meta mt-1">
             Três meses de compras inventadas, para ver como ficam os gráficos.
           </p>
           {seedMessage && (
@@ -283,7 +292,7 @@ export function HouseholdPanel() {
 
       <section
         aria-label="Conta"
-        className="flex items-center justify-between gap-3 border-t border-slate-200 pt-4"
+        className="card flex items-center justify-between gap-3 p-4 pl-5"
       >
         <div className="min-w-0">
           <p className="truncate font-semibold">{user.displayName}</p>

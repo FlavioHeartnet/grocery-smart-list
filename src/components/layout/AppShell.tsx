@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { AuthScreen } from "@/components/auth/AuthScreen";
+import { AppIcon } from "@/components/layout/AppIcon";
 import { useApp } from "@/context/AppContext";
 
 interface AppShellProps {
@@ -83,20 +84,26 @@ export function AppShell({
 
   return (
     <div className="flex min-h-[100dvh] flex-col">
-      <header className="mx-auto flex w-full max-w-lg items-end justify-between gap-3 px-4 pt-[calc(1.25rem+env(safe-area-inset-top))] pb-3">
-        <div className="min-w-0">
-          <h1 className="title-lg truncate text-[1.875rem]">{title}</h1>
-          <p className="meta truncate">
-            {subtitle ?? household?.name ?? "Seu grupo"}
-          </p>
+      <header className="hero">
+        <div className="mx-auto flex w-full max-w-lg items-center justify-between gap-3 px-5 pt-[calc(1.5rem+env(safe-area-inset-top))] pb-6">
+          <div className="min-w-0">
+            <h1 className="title-xl truncate">{title}</h1>
+            <p className="mt-0.5 truncate text-sm font-medium text-slate-500">
+              {subtitle ?? household?.name ?? "Seu grupo"}
+            </p>
+          </div>
+          {headerRight ?? (
+            <span className="tile h-12 w-12 bg-white" aria-hidden="true">
+              <AppIcon size={28} />
+            </span>
+          )}
         </div>
-        {headerRight}
       </header>
 
       {connectionNote && (
         <p
           role="status"
-          className="mx-auto w-full max-w-lg bg-slate-100 px-4 py-2 text-sm"
+          className="mx-auto w-full max-w-lg px-5 pt-4 text-sm text-slate-500"
         >
           {connectionNote}
         </p>
@@ -105,7 +112,7 @@ export function AppShell({
       {syncError && (
         <div
           role="alert"
-          className="note-error mx-auto flex w-full max-w-lg items-center justify-between gap-2 py-1 pl-4 text-[0.9375rem]"
+          className="note-error mx-auto mt-4 flex w-[calc(100%-2rem)] max-w-[30rem] items-center justify-between gap-2 rounded-2xl py-1 pl-4 text-sm"
         >
           <p className="py-2">{syncError}</p>
           <button
@@ -119,13 +126,13 @@ export function AppShell({
         </div>
       )}
 
-      <main className="mx-auto w-full max-w-lg flex-1 px-4 pt-4 pb-10">
+      <main className="mx-auto w-full max-w-lg flex-1 px-4 pt-5 pb-10">
         {children}
       </main>
 
       <nav
         aria-label="Navegação principal"
-        className="sticky bottom-0 z-30 border-t border-slate-300 bg-white pb-[env(safe-area-inset-bottom)]"
+        className="dock sticky bottom-0 z-30 pb-[env(safe-area-inset-bottom)]"
       >
         <div className="mx-auto flex max-w-lg">
           {NAV_ITEMS.map((item) => {
@@ -136,13 +143,19 @@ export function AppShell({
                 key={item.href}
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                className={`-mt-px flex min-h-15 flex-1 flex-col items-center justify-center gap-0.5 border-t-[3px] text-sm focus-visible:-outline-offset-4 ${
+                className={`flex min-h-18 flex-1 flex-col items-center justify-center gap-1 text-xs focus-visible:-outline-offset-4 ${
                   active
-                    ? "border-slate-900 font-bold text-slate-900"
-                    : "border-transparent font-medium text-slate-500"
+                    ? "font-semibold text-slate-900"
+                    : "font-medium text-slate-500"
                 }`}
               >
-                <Icon className="h-6 w-6" aria-hidden="true" />
+                <span
+                  className={`flex h-8 w-14 items-center justify-center rounded-full ${
+                    active ? "bg-amber-400" : ""
+                  }`}
+                >
+                  <Icon className="h-5.5 w-5.5" aria-hidden="true" />
+                </span>
                 {item.label}
               </Link>
             );
